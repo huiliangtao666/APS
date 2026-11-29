@@ -73,7 +73,8 @@ function ScheduleWorkspace({api,run,onRun}:{api:QueryApi;run:any;onRun:(run:any)
  },[api,run.id,run.inputHash,run.resultHash,attempt]);
  return <><div className="ai-section-heading"><p>当前计划：{workbookPlanLabel(run)} · 原运行 {run.id}</p><button disabled={loading} onClick={()=>retry(n=>n+1)}>刷新真实任务</button></div>
   {loading&&<p role="status">读取原对话和任务记录…</p>}{error&&<p role="alert">{error}</p>}
-  {identity&&<><ScheduleAnalysis api={api} run={run} planId={workbookPlanId(run)} pageLabel="AI 协作工作台" planLabel={workbookPlanLabel(run)} onSelectPlan={()=>retry(n=>n+1)} onRun={onRun}/><WorkbookChangeHistory api={api} runId={run.id} label={workbookPlanLabel(run)}/>
+  <ScheduleAnalysis api={api} run={run} planId={workbookPlanId(run)} pageLabel="AI 协作工作台" planLabel={workbookPlanLabel(run)} onSelectPlan={()=>retry(n=>n+1)} onRun={onRun}/>
+  {identity&&<><WorkbookChangeHistory api={api} runId={run.id} label={workbookPlanLabel(run)}/>
    <p>使用原排程助手和原对话 ID；刷新只查询已有任务。提交、继续和确认调整均在原助手内完成。</p>
    {!turns.length&&<p>此计划暂无助手任务记录。</p>}{turns.map(turn=><details key={turn.id}><summary>{taskLabels[turn.status]||`状态待识别：${turn.status}`} · {turn.text||turn.mode}</summary><dl><dt>原任务 ID</dt><dd>{turn.id}</dd><dt>平台投递 ID</dt><dd>{turn.deliveryId||'尚无回执'}</dd><dt>更新时间</dt><dd>{turn.updatedAt}</dd></dl><pre>{JSON.stringify(turn.reply||{code:turn.code||null,status:turn.status},null,2)}</pre></details>)}
   </>}
