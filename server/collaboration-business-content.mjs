@@ -28,6 +28,10 @@ export const businessContent={
   {id:'results',title:'计划查询与业务执行',meta:'结果、主计划、每日执行',summary:'将同一计划呈现在交付、设备、人员工装、物料和任务视图中，继续查询主计划和每天的执行结果。',sections:[{title:'相关功能',lines:['排程明细与历史版本、产能及物料风险、按日库存和生产发货、采购与日结。']}],links:[document('每日联动业务说明',daily+'/README.md')]},
   {id:'ai',title:'AI 助手与协同',meta:'排程分析、问题、任务',summary:'保存原排程对话、记录问题处理、跟踪协作任务与实际回执。',sections:[{title:'相关功能',lines:['冻结计划的分析与确认、问题提报和复验、GitHub 资料查询、协作派发与进度。']}],links:[document('AI 协作工作台说明','docs/ai-collaboration-workbench.md')]},
  ],
+ ontology:[
+  {id:'aps-ontology-v7',title:'生产排程知识图谱',meta:'v7 · 三层字段连线',summary:'沿着业务流程查看排程涉及的对象、规则和证据，再追溯到底层字段与输入资料。',
+   links:[document('图谱版本与来源说明','docs/issue-log/2026-11-04/ontology-v7/README.md')]},
+ ],
  scenarios:[
   {id:'joint',title:'资源联合排程',meta:'设备、工装、人员与日历',summary:'比较工序在机器、人员、工装与工作时间共同约束下的可行位置。',sections:[{title:'验证关注点',lines:['工序先后、人员技能与数量、设备停机、工装借用和归还边界。','保存重开后仍能查到同一计划、原始输入及冲突解释。']},{title:'测试数据集',lines:['联合资源场景原始 19 张 CSV。软件试算使用另行记录的适配数据与资源设置。']}],links:[document('资源联合验证说明','qa/uat07-bundle-README.md'),document('人员与设备验证依据','qa/uat04-README.md')]},
   {id:'material',title:'缺料与条件供给',meta:'配方、库存、预计到料、交付',summary:'从配方计算实际所需的物料量，再匹配库存批次、预计到料和排程时点。',sections:[{title:'验证关注点',lines:['投料、收率及库存数量守恒，缺少物料时定位到对应需求和工序。','到料延期、待检和效期影响交付，重算后原计划仍可追溯。']},{title:'测试数据集',lines:['物料场景原始 19 张 CSV，另有可运行的配方、批次与预计供给模拟数据。']}],links:[document('物料与供给验证说明','qa/uat05-README.md')]},

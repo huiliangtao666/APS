@@ -89,3 +89,12 @@ test('business knowledge keeps the issue log, development and role records disti
  assert.deepEqual((await knowledge.business('agents','APS-QA')).items,[]);
  assert.ok((await knowledge.business('requirements')).items.every(item=>item.links.every(link=>!link.url.endsWith('.json'))));
 });
+
+test('project knowledge exposes the verified production ontology and its source notes',async()=>{
+ const {knowledge,calls}=fixture();
+ const {items}=await knowledge.business('ontology');
+ assert.equal(items[0].id,'aps-ontology-v7');
+ assert.equal(items[0].title,'生产排程知识图谱');
+ assert.match(items[0].links[0].url,/ontology-v7\/README\.md$/);
+ assert.equal(calls.length,0);
+});

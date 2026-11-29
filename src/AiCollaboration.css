@@ -70,6 +70,12 @@
 .ai-collaboration form, .ai-collaboration input, .ai-collaboration select, .ai-collaboration textarea { min-width: 0; max-width: 100%; }
 .ai-collaboration textarea { width: 100%; box-sizing: border-box; }
 .ai-github-link { border-top: 1px solid var(--ai-line); margin-top: 16px; padding-top: 12px; }
+.ai-ontology-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: #fff; }
+.ai-ontology-controls p { margin: 0; }
+.ai-ontology-frame { border: 1px solid var(--ai-line); border-radius: 8px; overflow: hidden; }
+.ai-ontology-frame iframe { display: block; width: 100%; height: clamp(26rem, 61dvh, 48rem); border: 0; }
+.ai-ontology-frame.is-expanded { position: fixed; z-index: 10000; inset: 0; display: flex; flex-direction: column; border: 0; border-radius: 0; background: #fff; }
+.ai-ontology-frame.is-expanded iframe { flex: 1; min-height: 0; }
 @media (max-width: 760px) {
   .ai-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(10rem, 35%) minmax(0, 1fr); }
   .ai-column-list { border-right: 0; border-bottom: 1px solid var(--ai-line); }
