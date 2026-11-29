@@ -69,6 +69,7 @@ export function useIssueAssistantBridge(api:QueryApi){
     return snapshot(keyBinding(key,prefix));
    }),
    praetor.onCommand('set_field',value=>{
+    const extension=collaborationCommand(api,'set_field',value);if(extension)return extension;
     const input=value as {selector?:string;value?:string};
     if(input?.selector!==resultField||typeof input.value!=='string'||input.value.length>12000)throw Error('结果字段或长度无效。');
     const packet=JSON.parse(input.value);

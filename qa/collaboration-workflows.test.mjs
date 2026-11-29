@@ -67,3 +67,15 @@ test('official platform reader uses the current workspace, keeps credentials ser
  assert.equal((await reader.read(id)).id,id);mismatched=true;await assert.rejects(()=>reader.read(id),{code:'TASK_IDENTITY'});
  await assert.rejects(()=>createPlatformTaskReader({}).read(id),{code:'TASK_READER_UNAVAILABLE'});
 });
+test('an app without a backend token uses bridge-delivered workspace evidence without pretending to query directly',async t=>{
+ const f=await fixture(t,{platform:{available:false,read:()=>assert.fail('no backend credential must be used')}}),id=randomUUID();
+ await f.api('/tasks',{id,scope:'APS',roles:['APS-PM','APS-Test'],text:'7+5只读检查'});
+ assert.equal((await f.api('/tasks/'+id+'/handoff',{})).body.sendAllowed,true);
+ assert.equal((await f.api('/tasks/'+id+'/handoff',{})).body.sendAllowed,false);
+ const child={id:'dlv_'+randomUUID(),sourceWorkspaceId:'APS-PM',targetWorkspaceId:'APS-Test',status:'completed',result:'12'};
+ const delivery={id:'dlv_'+randomUUID(),sourceWorkspaceId:'APS-Dev',targetWorkspaceId:'APS-PM',body:'[APS-COLLABORATION:'+id+']',status:'completed',result:JSON.stringify({schema:'aps-collaboration-result-v1',taskId:id,deliveries:[child]})};
+ const saved=await f.api('/tasks/'+id+'/agent-evidence',{schema:'aps-workspace-task-evidence-v1',delivery});
+ assert.equal(saved.body.status,'completed');assert.equal(saved.body.deliveries[0].verifiedBy,'workspace_agent_read');assert.equal(saved.body.deliveries[1].verifiedBy,'workspace_agent_parent_result');
+ const reopened=await f.api('/tasks/'+id);assert.equal(reopened.body.deliveries[0].id,delivery.id);
+ const cap=await f.api('/workflow-capabilities');assert.equal(cap.body.builder.workspaceAgentRead,true);assert.equal(cap.body.builder.platformRead,false);
+});

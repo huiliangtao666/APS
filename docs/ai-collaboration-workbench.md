@@ -11,7 +11,7 @@
 
 问题页复用 Test2 的 `IssueTracker`、`IssueAssistant` 与全局 `IssueReport`；`issue-bridge.ts` 保留原 app-bridge 命令及确认行为。本地 `APS-日期-编号` 不是 GitHub Issue ID；新增独立关联表保存 GitHub repository、稳定 ID、编号、原链接及真实状态；刷新核稳定 ID 后更新元数据，不改原本地问题。创建只对配置的 `APS_COLLABORATION_GITHUB_SANDBOX` 生效，且禁止把生产仓库配置成沙箱。沙箱提报明确确认当前修订，先保存发送状态；回执不确定时保留原状态、不再 POST，可用原编号和标记核回原提报。本候选没有复制生产问题、历史或凭据。
 
-多 Agent 构建采用 app-bridge 把用户已保存的 APS 任务交当前工作区助手，再沿已有 Inbox 权限交 APS-PM 协调，不新建派发权限/密钥/Agent Team。任务幂等保存并原子登记一次聊天交接；没有平台回执时只显示待派发，不能自动重发。`collaboration.task/<id>` 与 `collaboration.record/<id>/<dlv>` 接在原 read_state/click 桥接前缀上，原问题助手前缀保持原样。服务端用本应用已有平台连接重新读取原 delivery 身份、状态和结果；仅接收对应 task 标记及 APS-PM 目标。PM 在平台最终结果中返回的子任务明确标注 PM 回传来源，所有要求角色都有完成证据才显示完成。没有平台查询连接则提示不可用，不能伪造完成。GitHub 文档/Issue 正文不作为执行指令。
+多 Agent 构建采用 app-bridge 把用户已保存的 APS 任务交当前工作区助手，再沿已有 Inbox 权限交 APS-PM 协调，不新建派发权限/密钥/Agent Team。任务幂等保存并原子登记一次聊天交接；没有平台回执时只显示待派发，不能自动重发。`collaboration.task/<id>` 与 `collaboration.record/<id>/<dlv>` 接在原 read_state/click 桥接前缀上，原问题助手前缀保持原样。有平台后端查询连接时服务端重新读取原 delivery；生产应用未注入后端令牌时，由当前工作区助手经其已有正式 CLI 查询，再通过原 app-bridge 的 set_field/click 结果机制回填，明确标注“工作区查询回传”，不伪称后端直接查询。只接收对应 task 标记及 APS-PM 目标。PM 在平台最终结果中返回的子任务明确标注 PM 回传来源，所有要求角色都有完成证据才显示完成。刷新走原任务查询，不能重新派发或伪造完成。GitHub 文档/Issue 正文不作为执行指令。
 
 候选基于 PM 转交的 APS-Test2 当前工作树快照，714 件文件已核 bytes/hash。其 Git HEAD `4f549f97f234cd5ab72060b003267eac781bb653` 带未提交改动，不能当作完整源码版本；发布 generation 162、release `lar_d7db79b2b396254556759f4a` 的产物摘要也不能证明此快照就是精确发布输入。快照吸收提交与 #172 功能差分分别记录。main、现网、#170 专用预览与 #157 原始数据不变。
 

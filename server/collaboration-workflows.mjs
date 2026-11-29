@@ -33,7 +33,7 @@ export function createCollaborationWorkflows({dataDir,env=process.env,authorize,
   if(!members)return res.status(503).json({error:'COLLABORATION_IDENTITY_REQUIRED',message:'请从应用的已配置账号入口打开协作功能。'});
   identity(req,res,()=>{try{const signed=requireHuman(req),key=subjectKey(signed),member=members.member(key);req.collaborationActor={key,name:signed.displayName||signed.sub,member:member?.status==='active',admin:member?.status==='active'&&member.role==='admin'};next();}catch(e){res.status(e.status||403).json({error:'COLLABORATION_ACTOR',message:'当前应用无法识别协作用户。'});}});
  });
- router.get('/workflow-capabilities',(_req,res)=>res.json({github:github.capabilities(),builder:{transport:'app-bridge',roles:collaborationRoles,platformRead:platform.available}}));
+ router.get('/workflow-capabilities',(_req,res)=>res.json({github:github.capabilities(),builder:{transport:'app-bridge',roles:collaborationRoles,platformRead:platform.available,workspaceAgentRead:true}}));
  router.use(principal);
  const handler=fn=>async(req,res)=>{try{if(req.method==='POST'&&!isTrustedWrite(req))throw collaborationError('COLLABORATION_REQUEST','请从 APS 页面提交操作。',403);res.json(await fn(req));}catch(e){res.status(e.status||500).json({error:e.code||'COLLABORATION_FAILED',message:e.status?e.message:'暂时无法保存或读取协作记录。'});}};
  function localIssue(id,actor){
@@ -75,27 +75,32 @@ export function createCollaborationWorkflows({dataDir,env=process.env,authorize,
   }
   throw collaborationError('GITHUB_ACTION','请选择关联、刷新或确认沙箱提报。');
  }));
- async function sync(task,deliveryId){
-  const delivery=await platform.read(deliveryId);
-  if(delivery.targetWorkspaceId!=='APS-PM'||!String(delivery.body||'').includes('[APS-COLLABORATION:'+task.id+']'))throw collaborationError('TASK_CORRELATION','此平台任务不属于当前协作请求。',409);
-  let result=state.recordDelivery(task.id,task.actor,delivery);
+ function applyEvidence(task,delivery,source){
+  if(delivery.targetWorkspaceId!=='APS-PM'||env.PRAETOR_WORKSPACE_ID&&delivery.sourceWorkspaceId!==env.PRAETOR_WORKSPACE_ID||!String(delivery.body||'').includes('[APS-COLLABORATION:'+task.id+']'))throw collaborationError('TASK_CORRELATION','此平台任务不属于当前协作请求。',409);
+  let result=state.recordDelivery(task.id,task.actor,delivery,source);
   if(delivery.status==='completed'&&typeof delivery.result==='string'){
    let packet;try{const blocks=[...delivery.result.matchAll(/```json\s*([\s\S]*?)```/g)];packet=JSON.parse(blocks.at(-1)?.[1]||delivery.result);}catch{}
    if(packet?.schema==='aps-collaboration-result-v1'&&packet.taskId===task.id&&Array.isArray(packet.deliveries)){
     for(const child of packet.deliveries){
-     if(child.sourceWorkspaceId==='APS-PM'&&child.id!==delivery.id&&task.roles.includes(child.targetWorkspaceId))result=state.recordDelivery(task.id,task.actor,child,'platform_parent_result');
+     if(child.sourceWorkspaceId==='APS-PM'&&child.id!==delivery.id&&task.roles.includes(child.targetWorkspaceId))result=state.recordDelivery(task.id,task.actor,child,source==='platform_read'?'platform_parent_result':'workspace_agent_parent_result');
     }
    }
   }
   return result;
  }
+ async function sync(task,deliveryId){return applyEvidence(task,await platform.read(deliveryId),'platform_read');}
  router.get('/tasks',handler(req=>({tasks:state.tasks(req.collaborationActor.key)})));
  router.post('/tasks',handler(req=>state.createTask(req.body,req.collaborationActor.key)));
  router.post('/tasks/:id/handoff',handler(req=>state.handoff(req.params.id,req.collaborationActor.key)));
  router.get('/tasks/:id',handler(async req=>{
   const task=state.task(req.params.id,req.collaborationActor.key),root=task.deliveries.find(d=>d.targetWorkspaceId==='APS-PM');
-  return root?sync(task,root.id):task;
+  return root&&platform.available?sync(task,root.id):task;
  }));
  router.post('/tasks/:id/receipt',handler(req=>sync(state.task(req.params.id,req.collaborationActor.key),req.body.deliveryId)));
+ router.post('/tasks/:id/agent-evidence',handler(req=>{
+  const task=state.task(req.params.id,req.collaborationActor.key);
+  if(req.body.schema!=='aps-workspace-task-evidence-v1'||!req.body.delivery||typeof req.body.delivery!=='object')throw collaborationError('TASK_EVIDENCE','缺少原工作区查询回执。');
+  return applyEvidence(task,req.body.delivery,'workspace_agent_read');
+ }));
  return router;
 }
