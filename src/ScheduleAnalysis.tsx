@@ -2,9 +2,10 @@ import {useCallback,useEffect,useId,useRef,useState,type ClipboardEvent,type Key
 import {createPortal} from 'react-dom';
 import {appPath} from './app-path';
 import {apiResponseMetadata,diagnosticError,sanitizeDiagnostic} from './lib/assistant-diagnostics.mjs';
-import {assistantImageLimit,assistantImageTotalBytes,isAssistantImageType,type AssistantImage} from './lib/assistant-images';
+import {assistantImageLimit,assistantImageTotalBytes,isAssistantImageType,encodeImage} from './lib/assistant-images';
 import {requestsImmediatePlan} from './lib/assistant-plan-intent';
 import type {QueryApi,QueryIdentity} from './QueryReportsTypes';
+import {ScreenshotPreview} from './AssistantVisuals';
 import './ScheduleAnalysis.css';
 
 type Mode='consult'|'plan'|'rule';
@@ -112,32 +113,6 @@ export function AssistantReplyStats({stats,localExecution}:{stats?:ReplyStats;lo
   {stats?.executionMs!==undefined&&<span>试排耗时 {seconds(stats.executionMs)}</span>}
   <span>{usage}</span>
  </p>;
-}
-function encodeImage(file:File):Promise<AssistantImage>{
- const type=file.type;
- return new Promise((resolve,reject)=>{
-  const unreadable=()=>reject(Error('图片无法读取，请重新粘贴。'));
-  if(!isAssistantImageType(type)){unreadable();return;}
-  const reader=new FileReader();
-  reader.onload=()=>{
-   const data=typeof reader.result==='string'?reader.result.split(',')[1]:undefined;
-   if(data)resolve({type,data});else unreadable();
-  };
-  reader.onerror=reader.onabort=unreadable;
-  reader.readAsDataURL(file);
- });
-}
-function ScreenshotPreview({file,label,onRemove,busy}:{file:File;label:string;onRemove:()=>void;busy:boolean}){
- const [src,setSrc]=useState<string>();
- useEffect(()=>{
-  const url=URL.createObjectURL(file);
-  setSrc(url);
-  return()=>URL.revokeObjectURL(url);
- },[file]);
- return <li className="aps-ai-screenshot">
-  {src&&<img src={src} alt={label}/>}
-  <button type="button" disabled={busy} onClick={onRemove} aria-label={'移除'+label}>移除</button>
- </li>;
 }
 function SavedReports({api,query}:{api:QueryApi;query:string}){
  const [items,setItems]=useState<any[]>(),[selection,setSelection]=useState<{id:string;offset:number}>(),[report,setReport]=useState<any>(),[error,setError]=useState('');

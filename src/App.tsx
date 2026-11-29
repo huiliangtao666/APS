@@ -4,6 +4,7 @@ import {useCallback,useEffect,useState,useRef} from 'react';
 import {InputData} from './InputData';
 import {appPath} from './app-path';
 import {usePraetorEmbedded} from './praetor-embedded';
+import {useIssueAssistantBridge} from './issue-bridge';
 
 export default function App(){
  const embedded=usePraetorEmbedded(),reason='共享工作台操作';
@@ -28,6 +29,7 @@ export default function App(){
   if(body){requests.invalidate();return load();}
   return requests.read(path,load);
  },[requests]);
+ useIssueAssistantBridge(api);
  useEffect(()=>{let live=true;api('/session').then(s=>{if(live)setSession(s);}).catch(e=>{if(live)setMessage(e.message);});return()=>{live=false;};},[api]);
  return <div className="app-shell"><header className={'topbar '+(embedded?'embedded-topbar':'')}><div className="brandmark">APS</div><div className="brand"><b>APS · 排程工作台</b></div><div className="workbook-navigation-host" ref={setNavigationHost}/><div className="top-status"><i/>预览环境</div></header><main>{message&&<div className="toast" role="status"><span>{message}</span><button aria-label="关闭提示" onClick={()=>setMessage('')}>×</button></div>}<InputData navigationHost={navigationHost} api={api} canWrite={session.canWrite} canExport={session.canExport} reason={reason}/></main><footer>APS 排程工作台 · 演示数据仅用于软件验证</footer></div>;
 }

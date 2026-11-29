@@ -15,6 +15,8 @@ import {WorkbookImportCards} from './WorkbookImportCards';
 import {WorkbookRunView} from './WorkbookRunView';
 import {WorkbookResultSummary} from './WorkbookResultSummary';
 import {WorkbookChangeHistory} from './WorkbookChangeHistory';
+import {IssueReport} from './IssueReport';
+import {IssueTracker} from './IssueTracker';
 import {QueryReports} from './QueryReports';
 import {readWorkbenchContext,workbookView} from './lib/workbook-view.mjs';
 import {ParameterPanel} from './ParameterPanel';
@@ -24,11 +26,13 @@ import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import './InputData.css';
 import './ResultLayout.css';
+import './Issues.css';
 import {workbookPlanId,workbookPlanLabel,workbookRunLabel} from './lib/workbook-run-status.mjs';
 import {workbookDate,workbookDay} from './lib/workbook-dates';
 type Api=(path:string,body?:object)=>Promise<any>;
 type Props={api:Api;canWrite:boolean;canExport:boolean;reason:string;navigationHost?:HTMLElement|null};
-type Page='scenario'|'urgent'|'workflow'|'import'|'business'|'parameters'|'mps'|'simulator'|'result';
+const pages=[['import','数据导入'],['workflow','排程流程'],['urgent','插单'],['scenario','多方案试算比较'],['business','业务数据查询与维护'],['parameters','配置参数查询与维护'],['mps','生产主计划'],['result','排程结果'],['issues','问题跟踪'],['simulator','每日数据模拟器']] as const;
+type Page=typeof pages[number][0];
 const issueText=(i:any)=>i.code==='G01'?'缺少产线归属映射，请在“数据导入”中补充完整业务资料；仿真场景可采用演示产线与补充路线。':i.code==='G03'?'缺少投料、工装资源池或在制剩余映射，请在“数据导入”中补充对应业务资料。':i.message;
 const WORKSPACE_DATASET_ID='18477fde-464f-4c26-a343-c107c8ba9202';
 const STARTUP_DATASET_ID='APS-UAT04-HAM-MINUTE-202611-R1';
@@ -43,6 +47,7 @@ export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
  const [page,setPage]=useState<Page>('workflow'),[ready,setReady]=useState<any>(),[importBusy,setImportBusy]=useState(false),[parameterBusy,setParameterBusy]=useState(false),[historyDetail,setHistoryDetail]=useState<any>(),[parameterLocator,setParameterLocator]=useState<{record:string;sequence:number}>(),[maintenance,setMaintenance]=useState<MaintenanceTarget>(),[businessOpened,setBusinessOpened]=useState(false),[parametersOpened,setParametersOpened]=useState(false);
  const [urgentGuard,setUrgentGuard]=useState<UrgentDraftGuard>(),[parameterUrgentGuard,setParameterUrgentGuard]=useState<UrgentDraftGuard>(),[pendingPage,setPendingPage]=useState<Page>();
  const [scenarioGuard,setScenarioGuard]=useState<UrgentDraftGuard>();
+ const [selectedIssue,setSelectedIssue]=useState<string>();
  const navigationDirty=!!urgentGuard?.dirty||!!parameterUrgentGuard?.dirty||!!scenarioGuard?.dirty;
  function navigate(next:Page){if(next!==page&&navigationDirty){setPendingPage(next);return;}setPage(next);}
  useEffect(()=>{if(!navigationDirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[navigationDirty]);
@@ -95,7 +100,7 @@ export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
   try{
    const saved=await api(workbenchRunPath(runId));
    if(generation===loadGeneration.current&&!manualRun.current&&saved.datasetId===datasetId&&saved.result){
-    workbookView(saved);setRun(saved);setPage('result');setStage('A5');
+    workbookView(saved);setRun(saved);setPage(page=>page==='issues'?page:'result');setStage('A5');
    }
   }catch{if(generation===loadGeneration.current)setMessage('冻结运行无法恢复，请在排程结果中重新选择。');}
  }
@@ -121,12 +126,13 @@ export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
   manualRun.current=true;
   void perform(async()=>{setRun(await api(workbenchRunPath(id)));if(page!=='urgent'&&page!=='scenario')setPage('result');setStage('A5');setSteps(v=>({...v,3:true}));});
  }}><option value="">选择运行</option>{runs.map(r=><option key={workbookPlanId(r)} value={workbookPlanId(r)}>{workbookPlanLabel(r)} · {r.assistantPlanCreatedAt??r.createdAt} · {workbookRunLabel(r.status)}</option>)}</select></label>;
- const navigation=<div className="workbook-page-toolbar"><nav className="workbook-feature-nav" aria-label="工作台功能页面">{([['import','数据导入'],['workflow','排程流程'],['urgent','插单'],['scenario','多方案试算比较'],['business','业务数据查询与维护'],['parameters','配置参数查询与维护'],['mps','生产主计划'],['result','排程结果'],['simulator','每日数据模拟器']] as const).map(([id,label])=><button key={id} disabled={id!=='import'&&id!=='workflow'&&id!=='urgent'&&id!=='scenario'&&id!=='simulator'&&(id==='result'?!run:!detail)} aria-current={page===id?'page':undefined} onClick={()=>navigate(id)}>{label}</button>)}</nav>{(page==='workflow'||page==='urgent'||page==='scenario'||page==='result')&&detail&&runPicker}{(page==='result'||page==='workflow')&&run?.result&&<WorkbookChangeHistory key={planId} runId={run.id} label={workbookPlanLabel(run)} api={api}/>}</div>;
+ const navigation=<div className="workbook-page-toolbar"><nav className="workbook-feature-nav" aria-label="工作台功能页面">{pages.map(([id,label])=><button key={id} disabled={id!=='import'&&id!=='workflow'&&id!=='urgent'&&id!=='scenario'&&id!=='simulator'&&id!=='issues'&&(id==='result'?!run:!detail)} aria-current={page===id?'page':undefined} onClick={()=>{if(id==='issues'&&page==='issues')setSelectedIssue(undefined);navigate(id);}}>{label}</button>)}</nav>{(page==='workflow'||page==='urgent'||page==='scenario'||page==='result')&&detail&&runPicker}{(page==='result'||page==='workflow')&&run?.result&&<WorkbookChangeHistory key={planId} runId={run.id} label={workbookPlanLabel(run)} api={api}/>}</div>;
  const renderResult=()=>run?<WorkbookResult run={run} runs={runs} onCopy={()=>{const c=run.solverConditions?.request;setSolverSelection(c?{solver:c.requested,...(c.maxSeconds!==undefined?{solverMaxSeconds:c.maxSeconds}:{})}:{solver:'basic'});setCopiedDemandIds(run.selection.demandIds);setCopiedCurrentMinute(run.selection.currentMinute);setStart(run.selection.startDay);setCurrent(run.selection.currentDay);setWindowDays(run.selection.endDay-run.selection.startDay);setDemandId(run.selection.demandIds?.length===1?run.selection.demandIds[0]:'');setReady(undefined);setRun(undefined);setStage('A3');clearTaskConfirmation();setSteps({1:true,2:true,3:true});setPage('workflow');setMessage('已复制为新试算；采用当前业务版本，须重新检查依赖、参数与求解条件。');}} canWrite={writable} canExport={canExport} api={api} perform={perform} onRun={receiveResultRun} onLocate={locate} onDraft={(s:any)=>perform(async()=>{await api('/workbooks/datasets/'+datasetId+'/draft',{expectedVersion:detail.version,sourceRun:run.id,suggestionId:s.id,currentDay:current});await load();setPage('business');setMessage('已复制为模拟补单草稿，尚未纳入试算。');})} onExport={()=>download('/workbooks/runs/'+run.id+'/export','冻结排程结果.csv')}/>:<p>尚无排程结果。完成前两步后，进度和结果会显示在这里；也可以在抬头选择已保存的运行。</p>;
  return <section className="input-workspace" aria-label="排程工作台" data-page={page}>
   {navigationHost?createPortal(navigation,navigationHost):navigation}
-  {datasetId!==STARTUP_DATASET_ID&&<DailyWorkspace api={api} datasetId={datasetId} canWrite={writable} run={run} onRun={setRun} onRefresh={async()=>{setReady(undefined);await load();}} onModule={navigate} onDate={day=>{setCurrent(day);setStart(day);setCopiedDemandIds(undefined);setCopiedCurrentMinute(undefined);setDemandId('');setReady(undefined);clearTaskConfirmation();}}/>}
+  {datasetId!==STARTUP_DATASET_ID&&<div hidden={page==='issues'}><DailyWorkspace api={api} datasetId={datasetId} canWrite={writable} run={run} onRun={setRun} onRefresh={async()=>{setReady(undefined);await load();}} onModule={navigate} onDate={day=>{setCurrent(day);setStart(day);setCopiedDemandIds(undefined);setCopiedCurrentMinute(undefined);setDemandId('');setReady(undefined);clearTaskConfirmation();}}/></div>}
   {page==='result'&&renderResult()}
+  {page==='issues'&&<IssueTracker api={api} selected={selectedIssue} onSelect={setSelectedIssue}/>}
   {pendingPage&&<div className="urgent-backdrop"><section className="urgent-dialog" role="dialog" aria-modal="true" aria-label="未提交编辑"><h3>当前编辑尚未保存</h3><p>保存或明确放弃后再切换；已接纳批次、保存的情景与历史结果保留。</p><button disabled={busy} onClick={()=>perform(()=>finishNavigation(true))}>保存编辑后切换</button><button disabled={busy} onClick={()=>perform(()=>finishNavigation(false))}>放弃本次编辑后切换</button><button onClick={()=>setPendingPage(undefined)}>继续编辑</button></section></div>}
   {page==='mps'&&detail&&<MpsReport key={detail.version+':'+(run?.id||'input')} api={api} context={{datasetId,version:detail.version,...(run?{runId:run.id}:{})}} canExport={canExport} onClose={()=>setPage('workflow')}/>}
   {(busy||message)&&<p role="status" aria-live="polite">{busy?'正在处理…':message}</p>}
@@ -172,6 +178,9 @@ export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
    </UrgentFlowStep>
   </div>}
   {detail&&page==='business'&&drafts.length>0&&<details><summary>模拟补单草稿（{drafts.length}）</summary><WorkbookDrafts drafts={drafts} draftEdit={draftEdit} canWrite={writable} datasetId={datasetId} version={detail.version} currentDay={current} api={api} perform={perform} onEdit={setDraftEdit} onSaved={load}/></details>}
+  <IssueReport api={api} context={{page:pages.find(([id])=>id===page)?.[1]||page,datasetId:detail?.id,
+   ...(run?.datasetId===datasetId&&run?.result?{runId:run.id,planLabel:workbookPlanLabel(run)}:{}),
+   businessDate:workbookDate(current,run?.datasetId===datasetId?run.result?.dayZero||detail?.dayZero:detail?.dayZero)}} onView={id=>{setSelectedIssue(id);navigate('issues');}}/>
  </section>;
 }
 export function WorkbookResult({run,runs=[],onCopy,canWrite,canExport,api,perform,onRun,onLocate,onDraft,onExport}:any){const p=run.result;try{workbookView(run);}catch(e){return <p role="alert">{String(e)}</p>;}return <div className="panel workbook-result-panel"><SolverRunSource solver={run.solver}/>{['queued','running','cancelling'].includes(run.status)&&<button disabled={!canWrite||run.status==='cancelling'} onClick={()=>perform(async()=>{await api('/workbooks/runs/'+run.id+'/cancel',{});onRun(await api('/workbooks/runs/'+run.id));})}>{run.status==='cancelling'?'正在取消，等待实际释放':'取消本次运行'}</button>}{onCopy&&<button disabled={!canWrite} onClick={onCopy}>复制为新试算</button>}{canExport&&run.solverConditions&&<a href={appPath('/api/workbooks/runs/'+encodeURIComponent(run.id)+'/solver-export')}>导出本次求解来源</a>}<SolverComparison key={run.id} run={run} runs={runs} api={api}/>{!p&&<><h2>冻结运行 · v{run.version} · {workbookRunLabel(run.status)}</h2><p>运行 {run.id} · {run.failure||'尚无结果'}</p></>}{p&&<><WorkbookResultSummary key={run.id} run={run} onLocate={onLocate} actions={<><button disabled={!canWrite} onClick={()=>perform(async()=>{await api('/workbooks/runs/'+run.id+'/verify',{});onRun(await api('/workbooks/runs/'+run.id));})}>按冻结输入独立检查</button><button disabled={!canExport} onClick={onExport}>导出本冻结运行</button></>} sourceLink={canExport&&<a href={appPath('/api/workbooks/datasets/'+encodeURIComponent(run.datasetId)+'/source?version='+run.version)}>下载冻结版本导入原件</a>}/><WorkbookRunView run={run} api={api} canExport={canExport} canWrite={canWrite} onDraft={onDraft} onRun={onRun}/></>}</div>;}
