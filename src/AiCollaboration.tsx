@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {WorkbookChangeHistory} from './WorkbookChangeHistory';
 import {IssueTracker} from './IssueTracker';
 import {GitHubIssueLink,CollaborationBuilder} from './CollaborationWorkflows';
@@ -61,7 +61,7 @@ function Knowledge({api,catalog}:{api:QueryApi;catalog:Catalog}){
  </section>;
 }
 
-function ScheduleWorkspace({api,run,onOpenAssistant}:{api:QueryApi;run:any;onOpenAssistant:()=>void}){
+function ScheduleWorkspace({api,run,onOpenAssistant,renderAssistant}:{api:QueryApi;run:any;onOpenAssistant:()=>void;renderAssistant?:(identity:QueryIdentity,run:any)=>ReactNode}){
  const [identity,setIdentity]=useState<QueryIdentity>(),[error,setError]=useState(''),[turns,setTurns]=useState<any[]>([]),[loading,setLoading]=useState(false),[attempt,retry]=useState(0);
  useEffect(()=>{let live=true;setIdentity(undefined);setTurns([]);setError('');setLoading(true);
   api('/workbooks/equipment/context?request='+encodeURIComponent(JSON.stringify({datasetId:run.datasetId,version:run.version,runId:run.id}))).then(async r=>{
@@ -73,7 +73,7 @@ function ScheduleWorkspace({api,run,onOpenAssistant}:{api:QueryApi;run:any;onOpe
  },[api,run.id,run.inputHash,run.resultHash,attempt]);
  return <><div className="ai-section-heading"><p>当前计划：{workbookPlanLabel(run)} · 原运行 {run.id}</p><button disabled={loading} onClick={()=>retry(n=>n+1)}>刷新真实任务</button></div>
   {loading&&<p role="status">读取原对话和任务记录…</p>}{error&&<p role="alert">{error}</p>}
-  <button onClick={onOpenAssistant}>打开原排程助手，继续此计划</button>
+  {identity&&renderAssistant?renderAssistant(identity,run):<button onClick={onOpenAssistant}>打开原排程助手，继续此计划</button>}
   {identity&&<><WorkbookChangeHistory api={api} runId={run.id} label={workbookPlanLabel(run)}/>
    <p>使用原排程助手和原对话 ID；刷新只查询已有任务。提交、继续和确认调整均在原助手内完成。</p>
    {!turns.length&&<p>此计划暂无助手任务记录。</p>}{turns.map(turn=><details key={turn.id}><summary>{taskLabels[turn.status]||`状态待识别：${turn.status}`} · {turn.text||turn.mode}</summary><dl><dt>原任务 ID</dt><dd>{turn.id}</dd><dt>平台投递 ID</dt><dd>{turn.deliveryId||'尚无回执'}</dd><dt>更新时间</dt><dd>{turn.updatedAt}</dd></dl><pre>{JSON.stringify(turn.reply||{code:turn.code||null,status:turn.status},null,2)}</pre></details>)}
@@ -81,7 +81,7 @@ function ScheduleWorkspace({api,run,onOpenAssistant}:{api:QueryApi;run:any;onOpe
  </>;
 }
 
-export function AiCollaboration({api,run,runs,onOpenAssistant,onOpenRun}:{api:QueryApi;run:any;runs:any[];onOpenAssistant:()=>void;onOpenRun:(id:string)=>void}){
+export function AiCollaboration({api,run,runs,onOpenAssistant,onOpenRun,renderAssistant}:{api:QueryApi;run:any;runs:any[];onOpenAssistant:()=>void;onOpenRun:(id:string)=>void;renderAssistant?:(identity:QueryIdentity,run:any)=>ReactNode}){
  const [tab,setTab]=useState('knowledge'),[catalog,setCatalog]=useState<Catalog>(),[error,setError]=useState(''),[attempt,retry]=useState(0);
  const [selectedIssue,setSelectedIssue]=useState<string>();
  useEffect(()=>{let live=true;setError('');api(base+'/catalog').then(r=>{if(live)setCatalog(r);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[api,attempt]);
@@ -90,7 +90,7 @@ export function AiCollaboration({api,run,runs,onOpenAssistant,onOpenRun}:{api:Qu
   <nav aria-label="AI 工作台功能">{[['knowledge','知识库'],['schedule','AI 排程助手'],['problem','AI 问题处理'],['builder','多 Agent 构建']].map(([id,label])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>setTab(id)}>{label}</button>)}</nav>
   {error&&<p role="alert">{error} <button onClick={()=>retry(n=>n+1)}>重试</button></p>}{!catalog&&!error&&<p role="status">读取工作台…</p>}
   {catalog&&<>{tab==='knowledge'&&<Knowledge api={api} catalog={catalog}/>}
-   {tab==='schedule'&&<section><h2>AI 排程助手</h2><label>选择已有排程<select value={run?workbookPlanId(run):''} onChange={e=>{if(e.target.value)onOpenRun(e.target.value);}}><option value="">请选择已保存的计划</option>{runs.map(r=><option key={workbookPlanId(r)} value={workbookPlanId(r)}>{workbookPlanLabel(r)}</option>)}</select></label>{run?.result?<ScheduleWorkspace api={api} run={run} onOpenAssistant={onOpenAssistant}/>:<><p>先在排程流程生成并保存计划，或选择已有排程，再打开原助手。</p><button onClick={onOpenAssistant}>打开原排程助手</button></>}</section>}
+   {tab==='schedule'&&<section><h2>AI 排程助手</h2><label>选择已有排程<select value={run?workbookPlanId(run):''} onChange={e=>{if(e.target.value)onOpenRun(e.target.value);}}><option value="">请选择已保存的计划</option>{runs.map(r=><option key={workbookPlanId(r)} value={workbookPlanId(r)}>{workbookPlanLabel(r)}</option>)}</select></label>{run?.result?<ScheduleWorkspace api={api} run={run} onOpenAssistant={onOpenAssistant} renderAssistant={renderAssistant}/>:<><p>先在排程流程生成并保存计划，或选择已有排程，再打开原助手。</p><button onClick={onOpenAssistant}>打开原排程助手</button></>}</section>}
    {tab==='problem'&&<section><h2>AI 问题处理</h2><p>{catalog.problemAssistant.message}</p><p>使用原“提报问题”入口新增记录，选择下方问题继续原助手。APS 本地编号与 GitHub Issue 编号分别保留。</p><IssueTracker api={api} selected={selectedIssue} onSelect={setSelectedIssue}/>{selectedIssue&&<GitHubIssueLink key={selectedIssue} api={api} id={selectedIssue}/>}<a href="https://github.com/huiliangtao666/APS/issues" target="_blank" rel="noreferrer">查看 GitHub Issues ↗</a></section>}
    {tab==='builder'&&<CollaborationBuilder api={api}/>}
   </>}
