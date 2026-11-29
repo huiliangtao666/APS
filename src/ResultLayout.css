@@ -5,6 +5,16 @@
 .app-shell .workbook-page-toolbar .workbook-feature-nav button{flex:none;white-space:nowrap}
 .app-shell .workbook-page-toolbar .workbook-run-picker{display:flex;flex:0 1 330px;min-width:150px;margin:0;font-size:12px}
 .app-shell .workbook-page-toolbar .workbook-run-picker select{width:100%;height:28px;min-width:0;padding:3px 5px;border:1px solid #cadbe6;border-radius:4px;background:white;color:#315a73;font-size:12px}
+.app-shell .workbook-history-button{flex:none;white-space:nowrap;border:1px solid #cadbe6;border-radius:4px;background:white;color:#315a73;padding:5px 9px;font-size:12px}
+.workbook-history-dialog{box-sizing:border-box;width:min(760px,calc(100vw - 24px));max-height:85vh;padding:18px;border:1px solid #cadbe6;border-radius:8px;background:white;color:#203e53}
+.workbook-history-dialog::backdrop{background:#152c4470}
+.workbook-history-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.workbook-history-dialog h2{margin:0;font-size:18px}
+.workbook-history-list{margin:12px 0}
+.workbook-history-list button[aria-pressed=true]{background:#e3f1f8;border-color:#638eac}
+.workbook-history-dialog table{width:100%;border-collapse:collapse;font-size:13px}
+.workbook-history-dialog caption{text-align:left;font-weight:600;padding:8px 0}
+.workbook-history-dialog th,.workbook-history-dialog td{padding:6px 8px;text-align:left;border-bottom:1px solid #dfebf1}
 .app-shell .input-workspace .workbook-result-panel{padding:6px;margin-bottom:6px}
 .app-shell .input-workspace .workbook-result-summary:not(.result-analysis-dialog){margin:0 0 5px}
 .app-shell .input-workspace .workbook-result-summary:not(.result-analysis-dialog)>.result-summary-heading{gap:6px;padding:4px 8px;min-height:32px}

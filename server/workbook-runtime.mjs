@@ -1,3 +1,5 @@
+import {currentWorkbookRuns,workbookPlanId,workbookRunSummary} from './workbook-read-metadata.mjs';
+import {workbookQueryContext} from './workbook-query-report-context.mjs';
 import {dailyRunContext,dayIndex} from './daily-workbook.mjs';
 import {createSolverRunService} from './solver-choice/run-service.mjs';
 import {workflowTasks} from './workflow-tasks.mjs';
@@ -10,11 +12,31 @@ import {changeDraft,validateDraftRequest} from './workbook-drafts.mjs';
 import {randomUUID} from 'node:crypto';
 import {hash,rows,workbookSchema,refreshDerived,dayDate,dayMinute} from './workbook-model.mjs';
 import {verifyWorkbookPlan} from './workbook-plan.mjs';
+function planChangeHistory(runs,head,plans){
+ const byId=new Map(runs.filter(r=>r.datasetId===head.datasetId&&r.version===head.version).map(r=>[r.id,r]));
+ const adopted=new Map(plans.filter(p=>p.datasetId===head.datasetId).flatMap(p=>p.planVersions||[]).map(v=>[v.runId,v]));
+ const changes=[],seen=new Set();
+ for(let run=head;run&&!seen.has(run.id);){
+  seen.add(run.id);
+  const adoption=adopted.get(run.id),capacity=run.planRevision;
+  const at=run.assistantAppliedAt||capacity?.at||adoption?.at;
+  if(at&&!run.deletedAt)changes.push({id:run.id,at,source:run.assistantAppliedAt?'assistant':capacity?'capacity':'manual'});
+  run=byId.get(run.assistantParentRunId||capacity?.previousRunId||adoption?.previousRunId||run.assistantSourceRunId);
+ }
+ return changes.sort((a,b)=>b.at.localeCompare(a.at));
+}
 export function registerWorkbookRuns(router,ctx) {
- const {read,readMetadata=read,write,dataset,audit,handle,permission,workerFactory,workers,saveVersion}=ctx;
+ const {read,readMetadata=read,readRun=id=>read().runs.find(r=>r.id===id),readRuns=datasetId=>read().runs.filter(r=>!r.deletedAt&&(!datasetId||r.datasetId===datasetId)),write,dataset,audit,handle,permission,workerFactory,workers,saveVersion}=ctx;
  const solvers=createSolverRunService(ctx);solvers.register(router);
  const inputOf=r=>ctx.snapshot(r.inputRef);
- const publicRun=r=>{const {inputRef,...result}=r;return result;};
+ const publicRun=(r,workbench=false)=>{
+  const {inputRef,assistantOutcome,assistantChange,...run}=r;
+  if(workbench){
+   if(run.provenance){const {effectiveParameters,...provenance}=run.provenance;run.provenance=provenance;}
+   if(run.result){const {occupations,...result}=run.result;run.result=result;}
+  }
+  return run;
+ };
  const effectiveInput=r=>refreshDerived(cloneForParameters(inputOf(r)),r.selection.startDay);
  const resultProblem=r=>{
   const d=inputOf(r),p=r.result;
@@ -26,9 +48,40 @@ export function registerWorkbookRuns(router,ctx) {
   if(!['completed','partial'].includes(r.status)||p.status!==r.status||p.source?.datasetId!==d.id||p.source?.version!==d.version||p.source?.fileHash!==d.fileHash||p.source?.mappingHash!==hash(d.mapping)||p.source?.parameterHash!==hash(rows(d,'配置参数'))||hash(p.conditions)!==hash({...r.selection,interval:'[start,end)'}))return 'frozen_result_source_mismatch';
   return null;
  };
- router.get('/runs',permission('read'),(req,res)=>{const compact=req.query.summary==='1',runs=(compact?readMetadata():read()).runs.filter(r=>!req.query.datasetId||r.datasetId===req.query.datasetId);res.json(compact?runs:runs.map(publicRun));});
- router.get('/runs/:id',permission('read'),handle((req,res)=>{const r=read().runs.find(r=>r.id===req.params.id);if(!r)return res.status(404).json({error:'run_not_found'});const error=resultProblem(r);if(error)return res.status(409).json({error});res.json(publicRun(r));}));
- router.get('/runs/:id/inputs',permission('read'),(req,res)=>{const r=read().runs.find(r=>r.id===req.params.id);if(!r)return res.status(404).json({error:'run_not_found'});const input=inputOf(r);if(hash(input)!==r.inputHash)return res.status(409).json({error:'frozen_input_corrupt'});res.json({runId:r.id,input,inputHash:r.inputHash,selection:r.selection});});
+ router.get('/runs',permission('read'),(req,res)=>{const datasetId=req.query.datasetId;
+  if(req.query.summary==='1')return res.json(currentWorkbookRuns(readMetadata().runs.filter(r=>!datasetId||r.datasetId===datasetId)).map(workbookRunSummary));
+  res.json(readRuns(datasetId).map(r=>publicRun(r)));
+ });
+ router.get('/runs/:id',permission('read'),handle((req,res)=>{
+  let r=readRun(req.params.id);
+  if(r&&req.query.current==='1'){
+   const head=currentWorkbookRuns(readMetadata().runs.filter(item=>item.datasetId===r.datasetId&&item.version===r.version))
+    .find(item=>workbookPlanId(item)===workbookPlanId(r));
+   r=head&&(head.id===r.id?r:readRun(head.id));
+  }
+  if(!r)return res.status(404).json({error:'run_not_found'});
+  const error=resultProblem(r);if(error)return res.status(409).json({error});
+  res.json(publicRun(r,req.query.view==='workbench'));
+ }));
+ router.get('/runs/:id/assistant-changes',permission('read'),handle((req,res)=>{
+  const runs=readMetadata().runs,selected=runs.find(run=>run.id===req.params.id&&!run.deletedAt);
+  if(!selected)return res.status(404).json({error:'run_not_found',message:'未找到该排程。'});
+  const planId=workbookPlanId(selected),family=runs.filter(r=>r.datasetId===selected.datasetId&&r.version===selected.version&&workbookPlanId(r)===planId);
+  const head=currentWorkbookRuns(family)[0];
+  if(!head)return res.status(410).json({error:'run_deleted',message:'该排程已删除。'});
+  try{workbookQueryContext(ctx,{datasetId:head.datasetId,version:head.version,runId:head.id},ctx.actorKey(req));}
+  catch(error){return res.status(error.status||409).json({error:error.code,message:'无法读取该排程的修改记录。'});}
+  res.set('Cache-Control','no-store');
+  const revisions=planChangeHistory(runs,head,ctx.readUrgentPlans());
+  if(req.query.changeId===undefined)return res.json({planId,changes:revisions});
+  const meta=revisions.find(r=>r.id===req.query.changeId);
+  if(!meta)return res.status(404).json({error:'change_not_found',message:'未找到这笔历史修改。'});
+  const revision=readRun(meta.id),outcome=revision?.assistantOutcome,change=revision?.assistantChange;
+  const findings=outcome?.findings??(meta.source==='capacity'?['已采用瓶颈分析的排程结果。']:meta.source==='manual'?['用户已手工采用该排程结果。']:[]);
+  res.json({...meta,targets:change?.targets||[],before:change?.before,after:change?.after,
+   findings,changedTasks:outcome?.changedTasks,affectedDemands:outcome?.affectedDemands||[]});
+ }));
+ router.get('/runs/:id/inputs',permission('read'),(req,res)=>{const r=readRun(req.params.id);if(!r)return res.status(404).json({error:'run_not_found'});const input=inputOf(r);if(hash(input)!==r.inputHash)return res.status(409).json({error:'frozen_input_corrupt'});res.json({runId:r.id,input,inputHash:r.inputHash,selection:r.selection});});
  router.get('/datasets/:id/scheduling-tasks',permission('read'),handle((req,res)=>{
   const d=dataset(readMetadata(),req.params.id);if(!d)return res.status(404).json({error:'dataset_not_found'});
   try{res.json(workflowTasks(d,req.query,ctx.actorKey(req)));}catch(e){if(e.status===409)return res.status(409).json({error:'INPUT_CHANGED',message:e.message});throw e;}
@@ -40,7 +93,7 @@ export function registerWorkbookRuns(router,ctx) {
   res.json(solvers.readiness(d,req.body,ctx.actorKey(req)));
  }));
  router.get('/runs/:id/rows',permission('read'),handle((req,res)=>{
-  const r=read().runs.find(r=>r.id===req.params.id);if(!r)return res.status(404).json({error:'run_not_found'});
+  const r=readRun(req.params.id);if(!r)return res.status(404).json({error:'run_not_found'});
   const error=resultProblem(r);if(error)return res.status(409).json({error});
   const d=inputOf(r),table=String(req.query.table);if(!workbookSchema.tables[table])throw Error('未知业务表');
   const q=String(req.query.q||''),offset=Math.max(0,Number(req.query.offset)||0),values=rows(d,table).filter(x=>!q||JSON.stringify(x).includes(q));
@@ -82,7 +135,7 @@ export function registerWorkbookRuns(router,ctx) {
   res.status(202).json(publicRun(read().runs.find(r=>r.id===run.id)));
  }));
  router.post('/runs/:id/verify',permission('calculate'),handle((req,res)=>{const s=read(),r=s.runs.find(r=>r.id===req.params.id);if(!r?.result)return res.status(409).json({error:'result_not_ready'});const error=resultProblem(r);if(error)return res.status(409).json({error});const verification=verifyWorkbookPlan(effectiveInput(r),r.result);r.result.verification=verification;r.resultHash=hash(r.result);audit(s,req,'workbook_verified',{runId:r.id,status:verification.status});write(s);res.json(verification);}));
- router.get('/runs/:id/export',permission('export'),handle((req,res)=>{const r=read().runs.find(r=>r.id===req.params.id);if(!r?.result)return res.status(409).json({error:'result_not_ready'});if(hash(inputOf(r))!==r.inputHash)return res.status(409).json({error:'frozen_input_corrupt'});
+ router.get('/runs/:id/export',permission('export'),handle((req,res)=>{const r=readRun(req.params.id);if(!r?.result)return res.status(409).json({error:'result_not_ready'});if(hash(inputOf(r))!==r.inputHash)return res.status(409).json({error:'frozen_input_corrupt'});
   const error=resultProblem(r);if(error)return res.status(409).json({error});const exportInput=inputOf(r);const check=verifyWorkbookPlan(effectiveInput(r),r.result);if(check.status!=='pass')return res.status(409).json({error:'independent_result_conflict',issues:check.issues});const body=[['种类','运行编号','数据集','版本','冻结hash','来源profile','业务编号','数量/值','单位','开始日','结束/可用日','来源/状态']];
   const put=(kind,id,value,unit,start,end,source)=>body.push([kind,r.id,r.datasetId,r.version,r.inputHash,exportInput.profile,id,value,unit,start,end,typeof source==='object'?JSON.stringify(source):source]);
   for(const x of r.result.demandResults)put('需求',x.id,x.quantity,x.unit,x.readyDay,x.arrivalDay,{...x.source,status:x.status,lateDays:x.lateDays});

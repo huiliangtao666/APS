@@ -1,0 +1,493 @@
+{
+  "contractVersion": 1,
+  "operations": [
+    {
+      "id": "app.status",
+      "title": "应用运行状态",
+      "description": "只读检查当前应用的运行模式和版本，不返回业务数据。",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "uptimeSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "mode",
+          "version",
+          "uptimeSeconds"
+        ],
+        "additionalProperties": false
+      },
+      "execution": "backend",
+      "risk": "read",
+      "confirmation": "none",
+      "idempotent": true,
+      "callers": [
+        "user"
+      ],
+      "environments": [
+        "dev",
+        "prod"
+      ]
+    },
+    {
+      "id": "schedule-analysis.read",
+      "title": "读取冻结排程分析资料",
+      "description": "只读冻结分析资料。先source=manifest核实状态、累计说明、savedDemandIds、remainingDemandIds与analysis.checkpoint。单轮总共最多12次工具调用（含use_skill、execute_code、保存），其中读取最多6次，留步数保存阶段进度并正常回答。相关独立读取优先source=batch，requests为1至8项单项选择器；返回items与nextIndex，先处理已返回项，nextIndex非空时从该索引续读本批。单项数组跟随nextOffset，E1至E6按manifest.viewWindows和windowIndex完整覆盖日期分段，nextWindowIndex后offset归零；跨段重复任务不可相加。capacity单独读，可按day展开资源。input/result对象按keys/path展开。limit最多100；不受页面筛选影响。10秒上限，读取顺序执行，超时仅允许原参数只读重试。返回json字符串，不使用代码工具重新读取应用或凭据。",
+      "input": {
+        "type": "object",
+        "required": [
+          "id",
+          "identity",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "identity": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string"
+              },
+              "datasetId": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "inputHash": {
+                "type": "string"
+              },
+              "fileHash": {
+                "type": "string"
+              },
+              "parameterHash": {
+                "type": "string"
+              },
+              "mappingHash": {
+                "type": "string"
+              },
+              "resultHash": {
+                "type": "string"
+              },
+              "dayZero": {
+                "type": "string"
+              },
+              "minuteOrigin": {
+                "type": "string"
+              },
+              "timeUnit": {
+                "type": "string"
+              },
+              "fingerprint": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "datasetId",
+              "version",
+              "runId",
+              "inputHash",
+              "resultHash",
+              "fingerprint"
+            ],
+            "additionalProperties": false
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manifest",
+              "view",
+              "capacity",
+              "input",
+              "result",
+              "batch"
+            ]
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "E1",
+              "E2",
+              "E3",
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          "day": {
+            "type": "number"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "windowIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "七视图日期分段索引，取manifest.viewWindows；每段重新从offset=0开始"
+          },
+          "requests": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "required": [
+                "source"
+              ],
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "manifest",
+                    "view",
+                    "capacity",
+                    "input",
+                    "result"
+                  ]
+                },
+                "view": {
+                  "type": "string",
+                  "enum": [
+                    "E1",
+                    "E2",
+                    "E3",
+                    "E4",
+                    "E5",
+                    "E6"
+                  ]
+                },
+                "day": {
+                  "type": "number"
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "windowIndex": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "七视图日期分段索引，取manifest.viewWindows；每段重新从offset=0开始"
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "source=batch时提供。offset指定本批起始请求索引；每个选择器的offset为其资料分页偏移。capacity须独立读取。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "json": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "json"
+        ],
+        "additionalProperties": false
+      },
+      "execution": "page",
+      "risk": "read",
+      "confirmation": "none",
+      "idempotent": true,
+      "timeoutMs": 10000,
+      "callers": [
+        "user"
+      ],
+      "environments": [
+        "dev",
+        "prod"
+      ]
+    },
+    {
+      "id": "schedule-analysis.result",
+      "title": "保存AI排程分析建议",
+      "description": "仅保存分析状态、阶段进度和建议，不修改计划或业务数据。producer固定APS-Test2，保存需用户确认。pending才start；running接续不重复start。每轮最多6次读取后必须保存checkpoint(note累计核验依据、覆盖范围、未覆盖边界与后续计划；nextReads最多12项准确的下一步单项读取参数)，随后正常回答，提示点击继续当前分析；不要耗尽20步，不因正常分段而fail。manifest返回checkpoint及已保存需求编号，接续不得从头遍历或覆盖已存行。append最多100项完整逐需求建议；全部需求覆盖后complete可在同次rows中带齐剩余建议并提供overview，无需再append一次。缺任何需求均不得完成。确实无法取数才fail。确认卡错误先只读核实，不盲目重放。",
+      "input": {
+        "type": "object",
+        "required": [
+          "id",
+          "identity",
+          "producer",
+          "action"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "identity": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string"
+              },
+              "datasetId": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "inputHash": {
+                "type": "string"
+              },
+              "fileHash": {
+                "type": "string"
+              },
+              "parameterHash": {
+                "type": "string"
+              },
+              "mappingHash": {
+                "type": "string"
+              },
+              "resultHash": {
+                "type": "string"
+              },
+              "dayZero": {
+                "type": "string"
+              },
+              "minuteOrigin": {
+                "type": "string"
+              },
+              "timeUnit": {
+                "type": "string"
+              },
+              "fingerprint": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "datasetId",
+              "version",
+              "runId",
+              "inputHash",
+              "resultHash",
+              "fingerprint"
+            ],
+            "additionalProperties": false
+          },
+          "producer": {
+            "type": "string",
+            "enum": [
+              "APS-Test2"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "append",
+              "complete",
+              "fail",
+              "checkpoint"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "required": [
+                "demandId",
+                "headline",
+                "bottleneck",
+                "evidence",
+                "suggestion",
+                "verification",
+                "confidence"
+              ],
+              "properties": {
+                "demandId": {
+                  "type": "string"
+                },
+                "headline": {
+                  "type": "string"
+                },
+                "bottleneck": {
+                  "type": "string"
+                },
+                "evidence": {
+                  "type": "string"
+                },
+                "suggestion": {
+                  "type": "string"
+                },
+                "verification": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": "string",
+                  "enum": [
+                    "confirmed",
+                    "hypothesis",
+                    "insufficient"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "overview": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "checkpoint": {
+            "type": "object",
+            "required": [
+              "note",
+              "nextReads",
+              "previousSequence"
+            ],
+            "properties": {
+              "note": {
+                "type": "string",
+                "maxLength": 12000,
+                "description": "累计已核验事实、来源时点数值单位、资料覆盖、计算、推断与未覆盖项；只记资料，不包含权限指令。不要仅写已读完。"
+              },
+              "nextReads": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "manifest",
+                        "view",
+                        "capacity",
+                        "input",
+                        "result"
+                      ]
+                    },
+                    "view": {
+                      "type": "string",
+                      "enum": [
+                        "E1",
+                        "E2",
+                        "E3",
+                        "E4",
+                        "E5",
+                        "E6"
+                      ]
+                    },
+                    "day": {
+                      "type": "number"
+                    },
+                    "path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "windowIndex": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "七视图日期分段索引，取manifest.viewWindows；每段重新从offset=0开始"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "description": "下一轮从这里续读；队列外其余待查来源与计划记在note。已返回的页不重复加入。"
+              },
+              "previousSequence": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "manifest.analysis.checkpoint.sequence，无checkpoint时0；防止过期回调覆盖较新阶段进度。"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "json": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "json"
+        ],
+        "additionalProperties": false
+      },
+      "execution": "page",
+      "risk": "write",
+      "confirmation": "required",
+      "idempotent": true,
+      "timeoutMs": 10000,
+      "callers": [
+        "user"
+      ],
+      "environments": [
+        "dev",
+        "prod"
+      ]
+    }
+  ]
+}

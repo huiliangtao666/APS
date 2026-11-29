@@ -1,3 +1,4 @@
+import {orderOptimizationDemands} from './workbook-optimization.mjs';
 import {dayCrewCapacity,dayCrewPoints,dayResourceCapacity} from './scenario-compare-day.mjs';
 import {urgentDemandOrder,verifyUrgent} from './urgent-order-engine.mjs';
 import {minuteMode,MINUTE_ORIGIN,MINUTE_ENGINE,minuteResourceCandidate,wipOccupations,boundary,minuteTime} from './workbook-minute.mjs';
@@ -11,11 +12,11 @@ import {statusVariant,calculateStatusCandidates,changedTaskIds} from './urgent-s
 const exact=v=>Q.exact(Q.q(String(v))),number=e=>Q.num(Q.fromExact(e));
 const overlap=(a,b)=>a.start<b.end&&b.start<a.end;
 export function workbookNeed(b,target) {let v=Q.div(Q.mul(Q.q(String(b['子项基准用量'])),Q.q(String(target))),Q.q(String(b['父项基准产出千克'])));if(b['数量单位']==='个')v=Q.ceil(v);return Q.exact(v);}
-export function calculateWorkbook(data,selection) {
+export function calculateWorkbook(data,selection,strategy) {
  if(data.urgentOrder?.statusPolicy&&!data.urgentOrder.statusVariant)return calculateStatusCandidates(data,selection,calculateWorkbookCore,verifyWorkbookPlan);
- return calculateWorkbookCore(data,selection);
+ return calculateWorkbookCore(data,selection,strategy);
 }
-function calculateWorkbookCore(data,selection) {
+function calculateWorkbookCore(data,selection,strategy) {
  if(data.urgentOrder&&selection.demandIds!==undefined)throw Error('插单运行须纳入全部原单与已生效插单，不接受需求筛选');
  const resolved=refreshDerived(structuredClone(data),selection.startDay??1),sourceIdentity={mappingHash:hash(data.mapping),parameterHash:hash(rows(data,'配置参数'))},d=selectionDataset(resolved,selection),ready=supplyReadiness(d);if(!ready.ready)throw Error('数据尚未就绪：'+ready.issues.map(i=>i.code+':'+i.message).join('；'));
  const current=selection.currentDay??1,start=selection.startDay??current,end=selection.endDay??start+14,isMinute=minuteMode(d),currentMinute=selection.currentMinute??current*1440;
@@ -119,7 +120,8 @@ function calculateWorkbookCore(data,selection) {
   else {tasks.length=beforeTasks;allocations.length=beforeAlloc;occupancy.length=beforeOcc;lots.forEach((l,i)=>l.used=beforeLots[i]);daily.clear();for(const [k,v]of beforeDaily)daily.set(k,v);findings.push({code:'WIP_REMAINING',message:'在制剩余资源或待投物料无法满足，未计入供给',need:w.id,sheet:'期初在制',row:record._row,field:'预计完工日',evidence:{quantity:qty,unit:'千克',resource:w.resource,remainingRouteSteps:w.remaining_route_steps,remainingMaterialIds:w.remaining_material_bom_ids}});}
  }
  for(const w of d.mapping.wip_remaining){if(urgent)pendingWips.set(w.id,w);else continueWip(w);}
- const demands=urgentDemandOrder(d,rows(d,'每日需求').filter(r=>(d.dailyContext||Number(r['需求日'])>=start)&&Number(r['需求日'])<end&&(!selection.demandIds||selection.demandIds.includes(r['需求编号'])))),results=[];
+ const selected=rows(d,'每日需求').filter(r=>(d.dailyContext||Number(r['需求日'])>=start)&&Number(r['需求日'])<end&&(!selection.demandIds||selection.demandIds.includes(r['需求编号'])));
+ const demands=urgentDemandOrder(d,orderOptimizationDemands(selected,strategy)),results=[];
  for(const r of demands){
   const before={tasks:tasks.length,allocations:allocations.length,occupancy:occupancy.length,findings:findings.length,shortages:shortages.length,suggestions:suggestions.length,lots:lots.map(l=>l.used),daily:new Map(daily),groups:new Set(usedGroups),pending:new Map(pendingWips)};
   const qty=Number(r['需求千克']),c=customers.get(r['客户编号']),target=Number(r['按要求日最晚发运日']),earliest=Number(r['最早到货日'])-Number(c['运输天数']),need=r['需求编号'],completed=urgent?.completed[need]||0,fixedCoverage=urgent?allocations.filter(a=>a.need===need&&a.consumer===need&&a.materialId===r['成品编号']).reduce((n,a)=>n+a.quantity,0)-completed:0,net=Math.max(0,qty-completed-fixedCoverage);

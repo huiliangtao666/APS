@@ -4,7 +4,7 @@ import { calculate } from './planner.ts';
 try {
   const { executionData, revision, calculatedAt, conditions }=workerData;
   parentPort.postMessage({kind:'progress',phase:'计算中'});
-  const plan=workerData.workbookData?calculateWorkbook(workerData.workbookData,workerData.selection):calculate(executionData,revision,calculatedAt,conditions);
+  const plan=workerData.workbookData?calculateWorkbook(workerData.workbookData,workerData.selection,workerData.strategy):calculate(executionData,revision,calculatedAt,conditions);
   parentPort.postMessage({kind:'result',plan});
 } catch {
   // Never put raw stack/data or deployment credentials into persisted failures.

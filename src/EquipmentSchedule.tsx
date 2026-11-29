@@ -1,6 +1,8 @@
+import {ScheduleAnalysis} from './ScheduleAnalysis';
+import {workbookPlanId,workbookPlanLabel} from './lib/workbook-run-status.mjs';
 import {ScheduleCapacity} from './ScheduleCapacity';
 import { appPath } from './app-path';
-import {useEffect,useId,useMemo,useRef,useState} from 'react';
+import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {QueryColumns,QueryMultiselect,QueryTable} from './QueryReportsControls';
 import {sameQueryIdentity,queryValue,type QueryApi,type QueryIdentity,type QueryRecord,type QuerySelection} from './QueryReportsTypes';
 import './QueryReports.css';
@@ -26,15 +28,81 @@ export function equipmentFilterFields(view:string):[string,string][]{
  return fields[view]||[];
 }
 type Conditions={riskScope?:'risk'|'supply'|'all';taskId?:string;fromDate:string;toDateInclusive:string;q:string;filters:Record<string,QuerySelection>;includeBom:boolean;pageSize:number;offset:number;sort:string;direction:'asc'|'desc'};
+type ScrollPosition={top:number;left:number;anchor?:{id:string;offset:number}};
+type DeliveryPosition={runId:string;chart?:ScrollPosition;table?:ScrollPosition;outer:{element:HTMLElement;top:number;left:number}[]};
+function rebindFilters(conditions:Conditions):Conditions{
+ const filters=Object.fromEntries(Object.entries(conditions.filters).map(([field,{fingerprint,...selection}])=>[field,selection]));
+ return {...conditions,filters};
+}
+function readScroll(element:Element|null,header:string):ScrollPosition|undefined{
+ if(!element)return;
+ const top=element.getBoundingClientRect().top;
+ const edge=Math.max(top,element.querySelector(header)?.getBoundingClientRect().bottom??top);
+ const row=Array.from(element.querySelectorAll<HTMLElement>('[data-result-row]')).find(item=>item.getBoundingClientRect().bottom>edge);
+ return {top:element.scrollTop,left:element.scrollLeft,
+  ...(row?.dataset.resultRow?{anchor:{id:row.dataset.resultRow,offset:row.getBoundingClientRect().top-top}}:{})};
+}
+function restoreScroll(element:Element|null,position?:ScrollPosition){
+ if(!element||!position)return;
+ const anchor=position.anchor,row=anchor&&Array.from(element.querySelectorAll<HTMLElement>('[data-result-row]')).find(item=>item.dataset.resultRow===anchor.id);
+ element.scrollTop=row&&anchor?element.scrollTop+row.getBoundingClientRect().top-element.getBoundingClientRect().top-anchor.offset:position.top;
+ element.scrollLeft=position.left;
+}
 export function EquipmentSchedule({run,api,canExport,canWrite=false,onDraft,onRun,initialView='E1'}:{run:any;api:QueryApi;canExport:boolean;canWrite?:boolean;onDraft?:(suggestion:any)=>void;onRun?:(run:any)=>void;initialView?:string}){
  const [capacityVisited,setCapacityVisited]=useState(initialView==='E7');
- const [identity,setIdentity]=useState<QueryIdentity>(),[error,setError]=useState(''),[view,setView]=useState(()=>views.some(([id])=>id===initialView)?initialView:'E1'),[record,setRecord]=useState<QueryRecord>(),[reload,setReload]=useState(0),[preferenceScope,setPreferenceScope]=useState('');
+ const [loadedIdentity,setIdentity]=useState<QueryIdentity>(),[error,setError]=useState(''),[view,setView]=useState(()=>views.some(([id])=>id===initialView)?initialView:'E2'),[record,setRecord]=useState<QueryRecord>(),[reload,setReload]=useState(0),[preferenceScope,setPreferenceScope]=useState('');
+ const identity=loadedIdentity?.runId===run.id&&loadedIdentity?.inputHash===run.inputHash&&loadedIdentity?.resultHash===run.resultHash?loadedIdentity:undefined;
+ const assistantIdentity=identity??(run.assistantAppliedAt&&loadedIdentity?.runId===run.assistantParentRunId?loadedIdentity:undefined);
  const zero=(identity&&identity.runId===run.id?identity.dayZero:undefined)||run.provenance?.dayZero||run.result?.dayZero||'2026-10-31';
  const memory=useRef(new Map<string,Conditions>()),initial=():Conditions=>({fromDate:date(run.selection.startDay,zero),toDateInclusive:date(Math.min(run.selection.endDay,run.selection.startDay+14)-1,zero),q:'',filters:{},includeBom:false,pageSize:100,offset:0,sort:'id',direction:'asc'});
  const [draft,setDraft]=useState<Conditions>(initial),[applied,setApplied]=useState<Conditions>(initial),[page,setPage]=useState<any>(),[visible,setVisible]=useState<string[]>([]),[selected,setSelected]=useState<string[]>([]),[focusDay,setFocusDay]=useState<number|null>(null),[density,setDensity]=useState('fit'),[focus,setFocus]=useState(false),[color,setColor]=useState('status'),[demandColor,setDemandColor]=useState('product');
- useEffect(()=>{let live=true;setIdentity(undefined);setPage(undefined);setRecord(undefined);setSelected([]);setFocusDay(null);memory.current.clear();const next=initial();setDraft(next);setApplied(next);setError('');api(request('context',{datasetId:run.datasetId,version:run.version,runId:run.id})).then(r=>{if(!live)return;if(r.identity.runId!==run.id||r.identity.inputHash!==run.inputHash||r.identity.resultHash!==run.resultHash)throw Error('冻结六视图身份不一致');const dates={...initial(),fromDate:date(run.selection.startDay,r.identity.dayZero),toDateInclusive:date(Math.min(run.selection.endDay,run.selection.startDay+14)-1,r.identity.dayZero)};setDraft(dates);setApplied(dates);setPreferenceScope(r.preferenceScope);setIdentity(r.identity);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[run.id,run.inputHash,run.resultHash]);
+ const section=useRef<HTMLElement>(null),deliveryPosition=useRef<DeliveryPosition>();
+ const [deliveryDetailsOpen,setDeliveryDetailsOpen]=useState(false);
+ function receiveAssistantRun(next:any){
+  const element=section.current;
+  if(view==='E2'&&element&&next.id!==run.id&&next.assistantAppliedAt&&next.inputHash===run.inputHash&&workbookPlanId(next)===workbookPlanId(run)){
+   const outer:DeliveryPosition['outer']=[];
+   for(let node:HTMLElement|null=element;node;node=node.parentElement){
+    if(node.scrollTop||node.scrollLeft)outer.push({element:node,top:node.scrollTop,left:node.scrollLeft});
+   }
+   deliveryPosition.current={runId:next.id,outer,
+    chart:readScroll(element.querySelector('.demand-gantt'),'.equipment-axis'),
+    table:readScroll(element.querySelector('.delivery-data-table[open] .qr-scroll'),'thead th')};
+  }
+  onRun?.(next);
+ }
+ function restoreDeliveryPosition(){
+  const position=deliveryPosition.current,element=section.current;
+  if(!element||!position||position.runId!==run.id||view!=='E2')return;
+  restoreScroll(element.querySelector('.demand-gantt'),position.chart);
+  restoreScroll(element.querySelector('.delivery-data-table[open] .qr-scroll'),position.table);
+  for(const scroll of position.outer){scroll.element.scrollTop=scroll.top;scroll.element.scrollLeft=scroll.left;}
+  deliveryPosition.current=undefined;
+ }
+ useEffect(()=>{
+  let live=true;
+  const keepDelivery=deliveryPosition.current?.runId===run.id;
+  setPage(undefined);setRecord(undefined);setSelected([]);setError('');
+  if(keepDelivery){
+   setDraft(rebindFilters);setApplied(rebindFilters);
+   for(const [key,conditions] of memory.current)memory.current.set(key,rebindFilters(conditions));
+  }else{
+   deliveryPosition.current=undefined;setFocusDay(null);setDeliveryDetailsOpen(false);memory.current.clear();
+   const next=initial();setDraft(next);setApplied(next);
+  }
+  api(request('context',{datasetId:run.datasetId,version:run.version,runId:run.id})).then(r=>{
+   if(!live)return;
+   if(r.identity.runId!==run.id||r.identity.inputHash!==run.inputHash||r.identity.resultHash!==run.resultHash)throw Error('冻结六视图身份不一致');
+   if(!keepDelivery){
+    const dates={...initial(),fromDate:date(run.selection.startDay,r.identity.dayZero),toDateInclusive:date(Math.min(run.selection.endDay,run.selection.startDay+14)-1,r.identity.dayZero)};
+    setDraft(dates);setApplied(dates);
+   }
+   setPreferenceScope(r.preferenceScope);setIdentity(r.identity);
+  }).catch(e=>{if(live)setError(e.message);});
+  return()=>{live=false;};
+ },[run.id,run.inputHash,run.resultHash]);
  const signature=JSON.stringify([view,applied]),query={view,...applied},equipmentApi=useMemo(()=>((p:string,b?:object)=>api(p.replace('/query-reports/','/equipment/'),b)),[api]);
- useEffect(()=>{if(!identity||view==='E7')return;let live=true;setPage(undefined);setError('');setRecord(undefined);setSelected([]);(async()=>{let first:any,list:QueryRecord[]=[],offset=applied.offset;do{const r=await api(request('query',{identity,...query,chunkOffset:offset,...(first?{queryFingerprint:first.queryFingerprint}:{})}));if(!live)return;if(!sameQueryIdentity(identity,r.identity)||first&&first.queryFingerprint!==r.queryFingerprint)throw Error('冻结分页身份变化');first=first||r;const take=r.records.slice(0,applied.pageSize-list.length);list.push(...take);if(r.nextOffset===null||list.length>=applied.pageSize)break;if(!take.length||r.nextOffset<=offset)throw Error('分页未前进');offset=r.nextOffset;}while(list.length<applied.pageSize);if(live)setPage({...first,_signature:signature,records:list,nextOffset:applied.offset+list.length<first.total?applied.offset+list.length:null});})().catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[identity?.fingerprint,signature,reload]);
+ useEffect(()=>{if(!identity||view==='E7')return;let live=true;setPage(undefined);setError('');setRecord(undefined);setSelected([]);(async()=>{let first:any,list:QueryRecord[]=[],offset=applied.offset;do{const r=await api(request('query',{identity,...query,chunkOffset:offset,...(first?{queryFingerprint:first.queryFingerprint}:{})}));if(!live)return;if(!sameQueryIdentity(identity,r.identity)||first&&first.queryFingerprint!==r.queryFingerprint)throw Error('冻结分页身份变化');first=first||r;const take=r.records.slice(0,applied.pageSize-list.length);list.push(...take);if(r.nextOffset===null||list.length>=applied.pageSize)break;if(!take.length||r.nextOffset<=offset)throw Error('分页未前进');offset=r.nextOffset;}while(list.length<applied.pageSize);if(live){if(deliveryPosition.current?.runId===run.id&&applied.offset>0&&applied.offset>=first.total&&!list.length){const last=Math.max(0,Math.floor((first.total-1)/applied.pageSize))*applied.pageSize;setApplied(current=>({...current,offset:last}));setDraft(current=>current.offset===applied.offset?{...current,offset:last}:current);return;}setPage({...first,_signature:signature,records:list,nextOffset:applied.offset+list.length<first.total?applied.offset+list.length:null});}})().catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[identity?.fingerprint,signature,reload]);
  const tableIdentity=identity?{...identity,minuteOrigin:run.result.timeUnit==='minute'?identity.minuteOrigin:identity.dayZero+'T00:00:00+08:00'}:undefined;
  function change(p:Partial<Conditions>){setDraft(v=>({...v,...p,offset:0}));}
  function apply(){setApplied({...draft,offset:0});memory.current.set(view,{...draft,offset:0});setReload(n=>n+1);}
@@ -45,8 +113,10 @@ export function EquipmentSchedule({run,api,canExport,canWrite=false,onDraft,onRu
  const dirty=JSON.stringify(draft)!==JSON.stringify(applied);
  function exportRows(scope:'ALL'|'SELECTED'){if(!identity||!page||dirty||page._signature!==signature)return;const a=document.createElement('a');a.href=appPath('/api'+request('export',{identity,...query,queryFingerprint:page.queryFingerprint,columns:visible,scope,ids:selected}));a.download='设备排程-'+view+'-'+run.id+'.ndjson';document.body.appendChild(a);a.click();a.remove();}
  function locateTask(id:string){choose('E6');const t=run.result.tasks.find((t:any)=>t.id===id),scale=run.result.timeUnit==='minute'?1440:1;let fromDate=applied.fromDate,toDateInclusive=applied.toDateInclusive;if(t&&(t.start/scale>=day(toDateInclusive,zero)+1||t.end/scale<=day(fromDate,zero))){const start=Math.max(0,Math.floor(t.start/scale));fromDate=date(start,zero);toDateInclusive=date(Math.min(44,start+14)-1,zero);}const q={...initial(),fromDate,toDateInclusive,q:'',taskId:id};setDraft(q);setApplied(q);setRecord(undefined);}
- return <section className={'qr-workspace equipment-schedule '+(focus?'equipment-focus':'')} aria-label="设备排程七视图" data-run-id={run.id} data-input-hash={run.inputHash} data-result-hash={run.resultHash}>
- <div className="qr-fixed-heading"><nav aria-label="设备排程视图">{views.map(([id,label])=><button key={id} aria-pressed={view===id} onClick={()=>choose(id)}>{label}</button>)}</nav><button className="equipment-focus-toggle" onClick={()=>setFocus(!focus)}>{focus?'退出专注':'专注模式'}</button></div>
+ return <section ref={section} className={'qr-workspace equipment-schedule '+(focus?'equipment-focus':'')} aria-label="设备排程七视图" data-run-id={run.id} data-input-hash={run.inputHash} data-result-hash={run.resultHash}>
+ <div className="qr-fixed-heading"><nav aria-label="设备排程视图">{views.map(([id,label])=><button key={id} aria-pressed={view===id} onClick={()=>choose(id)}>{label}</button>)}</nav><button className="equipment-focus-toggle" onClick={()=>setFocus(!focus)}>{focus?'退出专注':'专注模式'}</button>  {assistantIdentity&&<ScheduleAnalysis api={api} identity={assistantIdentity} currentRunId={run.id} planId={workbookPlanId(run)}
+   pageLabel={'排程结果 · '+(views.find(([id])=>id===view)?.[1]||view)} planLabel={workbookPlanLabel(run)} onRun={onRun?receiveAssistantRun:undefined}/>}
+</div>
  {error&&<p role="alert">{error}</p>}
  {capacityVisited&&identity&&<div hidden={view!=='E7'}><ScheduleCapacity key={run.id+run.resultHash} run={run} identity={identity} api={api} canWrite={canWrite} onRun={onRun} onTask={locateTask}/></div>}
  {view!=='E7'&&<>{applied.taskId&&<p>定位真实任务 {applied.taskId} <button onClick={reset}>清除任务定位</button></p>}
@@ -59,11 +129,11 @@ export function EquipmentSchedule({run,api,canExport,canWrite=false,onDraft,onRu
  {!page&&!error&&<p role="status">正在加载结果…</p>}
  {page&&page._signature===signature&&page.view===view&&tableIdentity&&identity&&identity.runId===run.id&&identity.inputHash===run.inputHash&&identity.resultHash===run.resultHash&&<><div className="qr-result-bar equipment-result-bar"><b>{['E3','E4'].includes(view)?'逐日明细':'结果'} {page.total} 条</b>{!!(Object.keys(page.summaryByUnit||{}).length||page.diagnostics?.length)&&<details className="qr-result-info"><summary>结果说明</summary>{Object.entries(page.summaryByUnit||{}).map(([kind,units])=><p key={kind}>{kind}：{Object.entries(units as Record<string,number>).map(([unit,value])=>String(value)+' '+unit).join('；')}</p>)}{page.diagnostics?.map((d:any,i:number)=><p key={i}>{d.code} · {JSON.stringify(d)}</p>)}</details>}<label>每页 <select value={applied.pageSize} onChange={e=>{const next={...draft,pageSize:Number(e.target.value),offset:0};setDraft(next);setApplied(next);}}>{[100,200,500].map(n=><option key={n}>{n}</option>)}</select></label><button disabled={dirty||!applied.offset} onClick={()=>move(Math.max(0,applied.offset-applied.pageSize))}>上一页</button><button disabled={dirty||page.nextOffset===null} onClick={()=>move(page.nextOffset)}>下一页</button><button disabled={!canExport||dirty} onClick={()=>exportRows('ALL')}>导出全部</button><button disabled={!canExport||dirty||!selected.length} onClick={()=>exportRows('SELECTED')}>导出所选 {selected.length}</button></div>
  {view==='E1'&&<><div className="equipment-view-toolbar"><strong>设备甘特 · {focusDay===null?'日期总览':`半小时刻度 ${date(focusDay,zero)}`}</strong><label>行高<select value={density} onChange={e=>setDensity(e.target.value)}><option value="fit">一屏总览</option><option value="compact">紧凑</option><option value="standard">标准</option></select></label><label>配色<select value={color} onChange={e=>setColor(e.target.value)}><option value="status">结果状态</option><option value="product">按产品</option></select></label>{focusDay!==null&&<button onClick={()=>setFocusDay(null)}>返回日期总览</button>}<span>点击日期看半小时 · 点击节点查看计算分析</span></div><EquipmentGantt key={preferenceScope+':E1:'+page.queryFingerprint} api={api} query={query} fingerprint={page.queryFingerprint} analysisIdentity={identity} preferenceScope={preferenceScope} identity={tableIdentity} rows={page.records} from={day(applied.fromDate,zero)} to={day(applied.toDateInclusive,zero)+1} focusDay={focusDay} onDay={setFocusDay} density={density} color={color} onTask={locateTask} onResource={setRecord}/><div className="equipment-legend"><span><i className="equipment-legend-task"/>已排任务</span><span><i className="equipment-legend-stop"/>已知停机</span><span><i className="equipment-legend-wip"/>WIP 保留</span><small>短任务以详情中的准确时长为准</small></div></>}
- {view==='E2'&&<><div className="equipment-view-toolbar"><strong>需求交付甘特 · {focusDay===null?'日期总览':`半小时刻度 ${date(focusDay,zero)}`}</strong><label>行高<select value={density} onChange={e=>setDensity(e.target.value)}><option value="fit">一屏总览</option><option value="compact">紧凑</option><option value="standard">标准</option></select></label><label>配色<select value={demandColor} onChange={e=>setDemandColor(e.target.value)}><option value="product">按产品</option><option value="status">交付状态</option></select></label>{focusDay!==null&&<button onClick={()=>setFocusDay(null)}>返回日期总览</button>}<span>按需求日筛选 · 点击日期看半小时 · 点击工序看计算分析</span></div><DemandGantt key={preferenceScope+':E2:'+page.queryFingerprint+':'+applied.offset} api={api} query={query} fingerprint={page.queryFingerprint} analysisIdentity={identity} preferenceScope={preferenceScope} identity={tableIdentity} rows={page.records} from={day(applied.fromDate,zero)} to={day(applied.toDateInclusive,zero)+1} focusDay={focusDay} onDay={setFocusDay} density={density} color={demandColor} onTask={locateTask} onResource={setRecord}/><div className="equipment-legend"><span><i className="equipment-legend-task"/>真实工序（含关联半成品）</span><span className="demand-due-key">◆ 要求到货</span><span className="demand-arrival-key">◆ 计划到货</span><small>日期标记仅日期总览 · 工序限当前日期窗口 · 点击需求看规则与来源</small></div></>}
+ {view==='E2'&&<><div className="equipment-view-toolbar"><strong>需求交付甘特 · {focusDay===null?'日期总览':`半小时刻度 ${date(focusDay,zero)}`}</strong><label>行高<select value={density} onChange={e=>setDensity(e.target.value)}><option value="fit">一屏总览</option><option value="compact">紧凑</option><option value="standard">标准</option></select></label><label>配色<select value={demandColor} onChange={e=>setDemandColor(e.target.value)}><option value="product">按产品</option><option value="status">交付状态</option></select></label>{focusDay!==null&&<button onClick={()=>setFocusDay(null)}>返回日期总览</button>}<span>按需求日筛选 · 点击日期看半小时 · 点击工序看计算分析</span></div><DemandGantt onChartReady={restoreDeliveryPosition} key={preferenceScope+':E2:'+page.queryFingerprint+':'+applied.offset} api={api} query={query} fingerprint={page.queryFingerprint} analysisIdentity={identity} preferenceScope={preferenceScope} identity={tableIdentity} rows={page.records} from={day(applied.fromDate,zero)} to={day(applied.toDateInclusive,zero)+1} focusDay={focusDay} onDay={setFocusDay} density={density} color={demandColor} onTask={locateTask} onResource={setRecord}/><div className="equipment-legend"><span><i className="equipment-legend-task"/>真实工序（含关联半成品）</span><span className="demand-due-key">◆ 要求到货</span><span className="demand-arrival-key">◆ 计划到货</span><small>日期标记仅日期总览 · 工序限当前日期窗口 · 点击需求看规则与来源</small></div></>}
  {view==='E5'&&<><div className="equipment-view-toolbar"><strong>物料风险甘特 · {focusDay===null?'日期总览':`半小时刻度 ${date(focusDay,zero)}`}</strong><label>行高<select value={density} onChange={e=>setDensity(e.target.value)}><option value="fit">一屏总览</option><option value="compact">紧凑</option><option value="standard">标准</option></select></label>{focusDay!==null&&<button onClick={()=>setFocusDay(null)}>返回日期总览</button>}<span>按记录类型配色 · 点击日期看半小时 · 点击记录看基本信息与受影响需求</span></div><MaterialRiskGantt key={preferenceScope+':E5:'+page.queryFingerprint+':'+applied.offset} api={api} query={query} fingerprint={page.queryFingerprint} analysisIdentity={identity} preferenceScope={preferenceScope} identity={tableIdentity} rows={page.records} from={day(applied.fromDate,zero)} to={day(applied.toDateInclusive,zero)+1} focusDay={focusDay} onDay={setFocusDay} density={density} onTask={locateTask} onOpen={setRecord}/><div className="equipment-legend risk-legend"><span><i className="risk-gap-key"/>净缺口 / 候选待料</span><span><i className="risk-issue-key"/>运行问题</span><span><i className="risk-conditional-key"/>条件供给</span><span><i className="risk-supply-key"/>供给分配</span><span><i className="risk-reference-key"/>采购参考（未采用）</span><small>与明细共用本页记录 · 日期色块仅定位日期，不表示全天缺料</small></div></>}
  {view==='E3'&&<EquipmentLoadChart key={preferenceScope+':E3:'+page.queryFingerprint} preferenceScope={preferenceScope} identity={identity} api={api} query={query} fingerprint={page.queryFingerprint} observationDay={run.selection.currentDay} from={day(applied.fromDate,zero)} to={day(applied.toDateInclusive,zero)+1} onOpen={setRecord} onWindow={shiftLoadWindow} windowDisabled={dirty}/>}
  {view==='E4'&&<PersonnelToolChart key={preferenceScope+':E4:'+page.queryFingerprint} preferenceScope={preferenceScope} identity={identity} api={api} query={query} fingerprint={page.queryFingerprint} observationDay={run.selection.currentDay} from={day(applied.fromDate,zero)} to={day(applied.toDateInclusive,zero)+1} onOpen={setRecord}/>}
- <details className="equipment-data-table" key={view} open={!['E1','E2','E3','E4','E5'].includes(view)}><summary>{view==='E2'?'需求交付明细':view==='E5'?'物料风险明细':view==='E4'?'人员工装逐日明细':'原始记录表'} · {page.total} 条</summary><QueryTable key={preferenceScope+':'+view+':main'} id={preferenceScope+':equipment:'+view+':main'} identity={tableIdentity} columns={page.columns} records={page.records} onOpen={setRecord} selected={selected} onSelected={setSelected} onVisible={setVisible} sort={applied.sort} direction={applied.direction} onSort={sort=>{const q={...applied,sort,direction:applied.sort===sort&&applied.direction==='asc'?'desc' as const:'asc' as const,offset:0};setDraft(q);setApplied(q);}}/></details>
+ <details className={'equipment-data-table'+(view==='E2'?' delivery-data-table':'')} key={view} open={view==='E2'?deliveryDetailsOpen:!['E1','E3','E4','E5'].includes(view)} onToggle={view==='E2'?e=>setDeliveryDetailsOpen(e.currentTarget.open):undefined}><summary>{view==='E2'?'需求交付明细':view==='E5'?'物料风险明细':view==='E4'?'人员工装逐日明细':'原始记录表'} · {page.total} 条</summary><QueryTable key={preferenceScope+':'+view+':main'} id={preferenceScope+':equipment:'+view+':main'} identity={tableIdentity} columns={page.columns} records={page.records} onOpen={setRecord} selected={selected} onSelected={setSelected} onVisible={setVisible} sort={applied.sort} direction={applied.direction} onSort={sort=>{const q={...applied,sort,direction:applied.sort===sort&&applied.direction==='asc'?'desc' as const:'asc' as const,offset:0};setDraft(q);setApplied(q);}}/></details>
  {!page.total&&<p>{run.result.tasks.length?'当前筛选没有匹配记录。':'本run无已排任务；请查需求交付及物料风险，未生成演示任务。'}</p>}
  {record&&identity&&<EquipmentDrawer key={record.id+view} preferenceScope={preferenceScope} api={api} identity={identity} tableIdentity={tableIdentity} record={record} query={query} fingerprint={page.queryFingerprint} onClose={()=>setRecord(undefined)} onTask={locateTask} canWrite={canWrite} onDraft={onDraft} suggestion={view==='E5'?(run.result.suggestions||[]).find((s:any)=>record.values.sourceKind==='参考采购建议（未采用非实物）'&&record.values.suggestionId===s.id):undefined}/>}
  </>}
@@ -89,7 +159,7 @@ function DemandGantt(props:any){
  return <EquipmentGantt {...props} demand rows={props.rows.map((r:any)=>({...r,tasks:tasks.filter(t=>t.orderId===r.id)}))}/>;
 }
 const metadata:ChartField[]=[{key:'id',label:'设备编号',fixed:true,width:80},{key:'name',label:'设备名称',width:150},{key:'group',label:'设备组',width:76}];
-export function EquipmentGantt({rows,from,to,focusDay,onDay,density,color,onTask,onResource,identity,preferenceScope,api,query,fingerprint,analysisIdentity,demand=false}:any){
+export function EquipmentGantt({rows,from,to,focusDay,onDay,density,color,onTask,onResource,identity,preferenceScope,api,query,fingerprint,analysisIdentity,demand=false,onChartReady}:any){
  const chartColumns:ChartField[]=demand?[{key:'id',label:'需求编号',fixed:true,width:92},{key:'productId',label:'成品编号',width:82},{key:'productName',label:'成品名称',width:180},{key:'quantity',label:'需求数量',width:82},{key:'unit',label:'单位',width:58},{key:'delivery',label:'交付状态',width:100},{key:'taskCount',label:'真实任务数',width:80}]:[...metadata,{key:'taskCount',label:'真实任务数',width:80},{key:'wipCount',label:'WIP保留数',width:80}];
  const {visible,save}=useChartColumns(preferenceScope,demand?'E2':'E1',chartColumns,{product:['productId','productName']}),[active,setActive]=useState<string>(),[analysisNode,setAnalysisNode]=useState<GanttNode>(),[hover,setHover]=useState<{task:any;anchor:HoverAnchor}>();
  const fieldLayout=chartFieldLayout(chartColumns,visible);
@@ -98,6 +168,7 @@ export function EquipmentGantt({rows,from,to,focusDay,onDay,density,color,onTask
  useEffect(()=>setHover(undefined),[fingerprint,focusDay,density]);
  function showHover(event:any,task:any){setHover({task,anchor:event.currentTarget.getBoundingClientRect()});}
  const chartContainer=useRef<HTMLDivElement>(null),[containerWidth,setContainerWidth]=useState<number>();
+ useLayoutEffect(()=>{onChartReady?.();},[onChartReady]);
  useEffect(()=>{const element=chartContainer.current;if(!element)return;const resize=()=>setContainerWidth(element.clientWidth);resize();const observer=new ResizeObserver(resize);observer.observe(element);return()=>observer.disconnect();},[]);
  const [viewport,setViewport]=useState(()=>({width:typeof window==='undefined'?1440:window.innerWidth,height:typeof window==='undefined'?800:window.innerHeight}));
  useEffect(()=>{const resize=()=>setViewport({width:window.innerWidth,height:window.innerHeight});window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
@@ -115,7 +186,7 @@ export function EquipmentGantt({rows,from,to,focusDay,onDay,density,color,onTask
  <div ref={chartContainer} className={'equipment-gantt chart-field-gantt '+density+(demand?' demand-gantt':'')} style={{'--chart-field-template':fieldLayout.template+' '+chartWidth+'px'} as React.CSSProperties} role="region" aria-label={(focusDay!==null?'半小时':'日期')+(demand?'需求交付甘特':'设备甘特')}>
  <EquipmentGanttAxis fields={chartColumns} visible={visible} from={from} to={to} focusDay={focusDay} onDay={onDay} width={chartWidth} dayZero={identity.dayZero}/>
 
- {rows.map((r:any,index:number)=>{const {tasks,lanes:laneById,laneHeight,height:height,layers,layerLanes,layerHeight,top}=layouts[index];const delivery=demand?demandDelivery(r):'';return <div className="equipment-resource" key={r.id}>
+ {rows.map((r:any,index:number)=>{const {tasks,lanes:laneById,laneHeight,height:height,layers,layerLanes,layerHeight,top}=layouts[index];const delivery=demand?demandDelivery(r):'';return <div className="equipment-resource" key={r.id} data-result-row={demand?r.id:undefined}>
  <ChartFieldCells columns={chartColumns} visible={visible} height={height} values={{...r.values,id:r.id,delivery}} onOpen={()=>onResource(r)} label={demand?`需求 ${r.id}，${delivery}，查看交付明细与规则`:`设备 ${r.id}，查看设备明细`}/>
 
  <div className="equipment-track" style={{width:chartWidth,height,backgroundSize:`${chartWidth/count}px 100%`}}>

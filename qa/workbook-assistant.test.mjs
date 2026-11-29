@@ -1,0 +1,395 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createHmac,randomUUID} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
+import {Worker} from 'node:worker_threads';
+import express from 'express';
+import {assistantCallbackPath,createWorkbookAssistant} from '../server/workbook-assistant.mjs';
+import {assistantExecutionPlan,executeAssistantPlan} from '../server/workbook-assistant-plan.mjs';
+import {createWorkbookRouter} from '../server/workbook-router.mjs';
+import {calculateWorkbook} from '../server/workbook-plan.mjs';
+import {hash} from '../server/workbook-model.mjs';
+import {dayFixture} from './urgent-day-fixture.mjs';
+
+test('a saved legacy proposal carries its stated priority and delivery protection into confirmation',()=>{
+ const run={result:{demandResults:[{id:'DE400058',status:'unplanned'},{id:'DE400060',status:'unplanned'},
+  {id:'DE400008',status:'scheduled'},{id:'DE400356',status:'scheduled'}]}};
+ const plan=assistantExecutionPlan(['DE400058','DE400060'],{summary:'优先试排 DE400060 和 DE400058。',
+  findings:['DE400356 仍有交期余量。DE400008 已迟交 5 天，应优先保住其到货日期。'],recommendations:[]},run);
+ assert.deepEqual(plan,{priorityDemandIds:['DE400060','DE400058'],keepDeliveryDemandIds:['DE400008']});
+});
+
+test('assistant isolates users, returns consultation evidence, and saves a verified replan only after confirmation',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aps-ai-window-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const d=dayFixture(),selection={startDay:1,endDay:2,currentDay:1};
+ d.scenarioConditions={contract:'scenario-day-v1',timeUnit:'day',personnel:[],overtime:[],changes:[]};
+ for(const resource of d.tables['设备与工装'].filter(r=>r['资源类别']==='设备'))resource['标准日产能千克']='6';
+ d.tables['每日需求'].push({...d.tables['每日需求'][2],需求编号:'N4',_row:6});
+ const plan=calculateWorkbook(d,selection,'baseline');
+ const targetIds=['N2','N4'];
+ for(const id of targetIds)assert.equal(plan.demandResults.find(r=>r.id===id).status,'unplanned');
+ const db=path.join(dir,'workbooks'),ref='input.json.gz',runId=randomUUID(),inputHash=hash(d),resultHash=hash(plan);
+ fs.mkdirSync(db);
+ fs.writeFileSync(path.join(db,ref),gzipSync(JSON.stringify(d)));
+ fs.writeFileSync(path.join(db,'state.json'),JSON.stringify({datasets:[{id:d.id,versions:[{id:d.id,version:d.version,ref}]}],
+  previews:[],records:[],runs:[{id:runId,datasetId:d.id,version:d.version,inputRef:ref,inputHash,resultHash,status:plan.status,selection,result:plan}]}));
+ const calls=[],uploadFiles=[],workerResults=new Map(),workerOrders=[];
+ let failDispatch=false,loseReceipt=false,timeoutDispatch=false;
+ const assistant=createWorkbookAssistant({dataDir:dir,env:{APS_DIALOG_WORKSPACE_ID:'APS-Test2',APS_DIALOG_RETURN_WORKSPACE_ID:'APS-Test2',APS_DIALOG_API_KEY:'fixture-secret',PRAETOR_API_URL:'https://example.test',PRAETOR_BASE_PATH:'/praetor',PRAETOR_APP_DEPLOYMENT_GENERATION:'150',PRAETOR_APP_INSTANCE_ID:'lai_fixture'},
+  authorize(req,res,next){
+   const login=req.get('x-test-user');
+   if(!login)return res.sendStatus(401);
+   req.apsAssistant={actor:login,role:login==='admin'?'admin':'query'};next();
+  },
+  fetchRun:async(url,options)=>{
+   const runsUrl='https://example.test/praetor/api/open/workspaces/APS-Test2/runs';
+   if(!options.method){
+    assert.ok(url.startsWith(runsUrl+'/'));
+    assert.equal(options.headers.Authorization,'Bearer fixture-secret');
+    const result=workerResults.get(url.slice(runsUrl.length+1));
+    return result?Response.json(result):new Response(null,{status:404});
+   }
+   assert.equal(url,runsUrl);
+   let body;
+   if(options.body instanceof FormData){
+    assert.equal(options.headers['Content-Type'],undefined);
+    const form=options.body;
+    body={correlationId:form.get('correlationId'),callbackSecret:form.get('callbackSecret'),prompt:form.get('prompt'),returnTo:JSON.parse(form.get('returnTo'))};
+    for(const file of form.getAll('files'))uploadFiles.push({name:file.name,type:file.type,data:Buffer.from(await file.arrayBuffer()).toString('base64')});
+   }else body=JSON.parse(options.body);
+   calls.push(body);
+   assert.equal(body.returnTo.path,assistantCallbackPath);assert.equal(body.returnTo.workspaceId,'APS-Test2');
+   if(timeoutDispatch)throw new DOMException('private network cause','TimeoutError');
+  if(loseReceipt)return Response.json({},{status:201});
+  return failDispatch?Response.json({error:'private upstream detail'},{status:404,headers:{'x-request-id':'Bearer fixture-secret'}})
+    :Response.json({id:'dlv_'+calls.length},{status:201,headers:{'x-request-id':'fixture-trace-'+calls.length}});
+  },runPlan:executeAssistantPlan});
+ const app=express();
+ app.post(assistantCallbackPath,express.raw({type:'application/json'}),assistant.callback);
+ app.use(express.json());
+ app.use('/workbooks',createWorkbookRouter({dataDir:dir,workbookAssistant:assistant,permission:()=> (_req,_res,next)=>next(),actorKey:req=>req.apsAssistant?.actor||'admin',requestId:()=>randomUUID(),
+  workerFactory:workerData=>{workerOrders.push(workerData.strategy);return new Worker(new URL('../server/calculation-worker.mjs',import.meta.url),{workerData});}}));
+ const server=app.listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ t.after(()=>{server.closeAllConnections();return new Promise(resolve=>server.close(resolve));});
+ const origin='http://127.0.0.1:'+server.address().port;
+ const request=(url,options)=>fetch(origin+url,options);
+ const at='/workbooks/assistant';
+ const context=await (await request('/workbooks/equipment/context?request='+encodeURIComponent(JSON.stringify({datasetId:d.id,version:d.version,runId})))).json();
+ let identity=context.identity,query='?identity='+encodeURIComponent(JSON.stringify(identity));
+ const post=(body,user='admin')=>request(at+'/turns',{method:'POST',headers:{'content-type':'application/json','x-test-user':user},body:JSON.stringify({identity,...body})});
+ async function submit(mode,text,extra={}){
+  const requestBody={id:randomUUID(),mode,text,...extra},res=await post(requestBody);
+  assert.equal(res.status,202,JSON.stringify(await res.clone().json()));
+  return {requestBody,job:await res.json()};
+ }
+ async function callback(job,answer,{bad=false,event='run.completed',stats={}}={}){
+  const delivery='delivery-'+job.id,settings=calls.find(c=>c.correlationId===job.id);
+  const raw=JSON.stringify({correlationId:job.id,returnTo:{workspaceId:'APS-Test2'},text:JSON.stringify(answer),...stats});
+  const digest=createHmac('sha256',bad?'wrong':settings.callbackSecret).update(delivery+'.'+raw).digest('hex');
+  return request(assistantCallbackPath,{method:'POST',headers:{'content-type':'application/json','x-praetor-event':event,'x-praetor-delivery':delivery,'x-praetor-signature':'sha256='+digest},body:raw});
+ }
+ function verifiedWorkerReply(job,answer){
+  return {id:job.deliveryId,workspaceId:'APS-Test2',status:'completed',completedAt:new Date().toISOString(),result:JSON.stringify(answer),
+   returnTo:{workspaceId:'APS-Test2',appId:'aps-test2-r1',path:assistantCallbackPath,correlationId:job.id}};
+ }
+ const history=async(user='admin',recover=false)=>{
+  const res=await request(at+'/history'+query+(recover?'&recover=1':''),{headers:{'x-test-user':user}});
+  assert.equal(res.headers.get('cache-control'),'no-store');
+  return (await res.json()).turns;
+ };
+ async function waitForReply(job){
+  let done;
+  for(let i=0;i<120;i++){
+   done=(await history()).find(turn=>turn.id===job.id);
+   if(['completed','failed'].includes(done?.status))return done;
+   await new Promise(resolve=>setTimeout(resolve,40));
+  }
+  assert.fail('Assistant turn did not finish: '+JSON.stringify(done));
+ }
+ assert.equal((await request(at+'/history'+query)).status,401);
+ const originalSession=(await (await request(at+'/history'+query,{headers:{'x-test-user':'admin'}})).json()).sessionId;
+ const otherSession=(await (await request(at+'/history'+query,{headers:{'x-test-user':'other'}})).json()).sessionId;
+ assert.notEqual(originalSession,otherSession);
+ const status=await request(at+'/status');
+ assert.equal(status.status,200);
+ const configuration=await status.json();
+ assert.equal(configuration.runtime.deploymentGeneration,150);
+ assert.equal(configuration.runtime.appInstanceId,'lai_fixture');
+ assert.deepEqual(configuration.workspace,{id:'APS-Test2'});
+ assert.equal(status.headers.get('cache-control'),'no-store');
+ assert.doesNotMatch(JSON.stringify(configuration),/fixture-secret/);
+ const one=await submit('consult','为什么 N2 未排？');
+ assert.equal(one.job.dispatchInfo.httpStatus,201);
+ assert.equal(one.job.dispatchInfo.traceId,'fixture-trace-1');
+ assert.match(one.job.dispatchInfo.at,/Z$/);
+ assert.ok(one.job.dispatchInfo.durationMs>=0);
+ assert.match(calls[0].prompt,/N2/);assert.match(calls[0].prompt,/只读核对/);
+ assert.equal((await post(one.requestBody)).status,200);assert.equal(calls.length,1);
+ assert.equal((await post({...one.requestBody,text:'改动规则'})).status,409);
+ assert.equal((await callback(one.job,{state:'answer',summary:'N2 遇到容量限制。'},{bad:true})).status,401);
+ const timing={createdAt:'2026-11-28T17:00:09.809Z',completedAt:'2026-11-28T17:01:52.154Z',durationMs:75377,usage:{creditsUsed:2.5,model:'vendor/model-synthetic'}};
+ assert.equal((await callback(one.job,{state:'answer',summary:'N2 遇到容量限制。',findings:['G1 日容量仅够一笔。']},{stats:timing})).status,204);
+ const received=(await history()).at(-1);
+ assert.equal(received.reply.summary,'N2 遇到容量限制。');
+ assert.equal(received.dispatchInfo.traceId,'fixture-trace-1');
+ assert.equal(received.callbackInfo.event,'run.completed');
+ assert.match(received.callbackInfo.at,/Z$/);
+ assert.deepEqual(received.replyStats,{durationMs:75377,elapsedMs:102345,creditsUsed:2.5,model:'vendor/model-synthetic'});
+ assert.deepEqual(await history('other'),[]);
+ const resources=await submit('consult','为什么这样安排 N1？设备、工装和班组是否满足约束？');
+ const evidence=JSON.parse(calls.at(-1).prompt.split('\n').at(-1)).context;
+ assert.equal(evidence.independentCheck.status,'pass');
+ assert.ok(evidence.independentCheck.scope.includes('设备/人员/工装有限占用'));
+ assert.ok(evidence.tasks.some(t=>t.demandIds.includes('N1')&&t.machine==='EQ1'&&t.crew==='CREW'&&Array.isArray(t.tools)));
+ await callback(resources.job,{state:'answer',summary:'N1 由 EQ1 和 CREW 完成，独立占用校验通过。',findings:['此工序不要求实体工装。']},
+  {stats:{done:{durationMs:17567,creditsUsed:0.25,model:'sk_PRIVATE_NOT_A_MODEL'}}});
+ const resourceReply=(await history()).find(turn=>turn.id===resources.job.id);
+ assert.match(resourceReply.reply.summary,/EQ1 和 CREW/);
+ assert.equal(resourceReply.replyStats.durationMs,17567);
+ assert.equal(resourceReply.replyStats.creditsUsed,0.25);
+ assert.equal(resourceReply.replyStats.model,undefined);
+
+ const proposal=await submit('rule','试着添加一条合并清洗的规则');
+ assert.equal((await post({id:randomUUID(),mode:'apply',proposalId:proposal.job.id})).status,409);
+ assert.equal(calls.length,3);
+ await callback(proposal.job,{state:'proposal',summary:'建议合并相同产品批次，先比对清洗次数。',recommendations:['以冻结计划对照。']});
+ assert.equal((await post({id:randomUUID(),mode:'apply',proposalId:proposal.job.id},'other')).status,403);
+ const confirmed=await submit('apply','',{proposalId:proposal.job.id});
+ assert.match(calls.at(-1).prompt,/建议合并相同产品批次/);
+ assert.equal((await post({id:randomUUID(),mode:'apply',proposalId:proposal.job.id})).status,409);
+ await callback(confirmed.job,{state:'applied',summary:'已修改演示规则并验证。'});
+ assert.equal((await history()).at(-1).reply.state,'applied');
+
+ const protectedPlan=await submit('plan','优先安排 N2 和 N4');
+ await callback(protectedPlan.job,{state:'replan',summary:'按需求优先重排 N2。'});
+ const protectedConfirmation=await submit('apply-plan','',{proposalId:protectedPlan.job.id});
+ assert.equal((await waitForReply(protectedConfirmation.job)).reply.state,'blocked');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(db,'state.json'),'utf8')).runs.length,1);
+ const unknown=await post({id:randomUUID(),mode:'plan',text:'优先安排 N2 和 N999'});
+ assert.equal(unknown.status,422);
+ assert.equal((await unknown.json()).error,'ASSISTANT_DEMAND_UNRESOLVED');
+ const requestPlan=await submit('plan','先排 N2 和 N4，可以改动其他任务',{allowMove:true});
+ const proposalBody={id:randomUUID(),mode:'apply-plan',proposalId:requestPlan.job.id};
+ assert.equal((await post(proposalBody)).status,409);
+ const specification={priorityDemandIds:['N4','N2'],keepDeliveryDemandIds:[]};
+ workerResults.set(requestPlan.job.deliveryId,verifiedWorkerReply(requestPlan.job,{state:'replan',summary:'优先安排 N4 和 N2，可能挪动 N1 和 N3。',executionPlan:specification}));
+ assert.equal((await forwardedCallback(requestPlan.job)).status,204);
+ const approvedProposal=await waitForReply(requestPlan.job);
+ assert.equal(approvedProposal.reply.state,'replan');
+ assert.deepEqual(approvedProposal.reply.executionPlan,specification);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(db,'state.json'),'utf8')).runs.length,1);
+ assert.equal((await post(proposalBody,'other')).status,403);
+ assert.equal((await post({...proposalBody,allowMove:true})).status,422);
+ const beforeConfirmation=calls.length;
+ const planConfirmation=await submit('apply-plan','',{proposalId:requestPlan.job.id});
+ assert.equal(planConfirmation.job.localExecution,true);
+ assert.equal(planConfirmation.job.status,'calculating');
+ assert.ok(planConfirmation.job.confirmedAt);
+ assert.equal(planConfirmation.job.deliveryId,undefined);
+ assert.equal((await post(planConfirmation.requestBody)).status,200);
+ assert.equal((await post(proposalBody)).status,409);
+ const done=await waitForReply(planConfirmation.job);
+ assert.equal(calls.length,beforeConfirmation);
+ assert.deepEqual(workerOrders.at(-1).slice(0,2),specification.priorityDemandIds);
+ assert.ok(done.replyStats.executionMs>=0);
+ assert.equal(done.replyStats.creditsUsed,0);
+ assert.equal(done?.status,'completed',JSON.stringify(done));
+ assert.equal(done.reply.state,'updated',JSON.stringify(done));
+ const saved=await (await request('/workbooks/runs/'+done.reply.runId)).json();
+ for(const id of targetIds)assert.equal(saved.result.demandResults.find(r=>r.id===id).status,'scheduled');
+ assert.ok(done.reply.changedTasks>0);
+ assert.ok(done.reply.findings.some(line=>line.includes('已执行方案')&&line.includes('N4 和 N2')));
+ assert.ok(done.reply.findings.some(line=>line.includes('改为未排')&&line.includes('N1')&&line.includes('N3')));
+ assert.ok(done.reply.findings.some(line=>line.includes('冻结的产能模拟条件')));
+ assert.deepEqual(done.reply.affectedDemands.map(demand=>demand.id).sort(),['N1','N3']);
+ assert.equal(saved.inputHash,inputHash);
+ assert.equal(saved.result.verification.status,'pass');
+ assert.equal(saved.assistantParentRunId,runId);
+ assert.equal(saved.assistantSourceRunId,runId);
+ assert.equal(saved.version,d.version);
+ const list=await (await request('/workbooks/runs?summary=1&datasetId='+d.id)).json();
+ assert.deepEqual(list.map(r=>r.id),[saved.id]);
+ const current=await (await request('/workbooks/runs/'+runId+'?current=1&view=workbench')).json();
+ assert.equal(current.id,saved.id);
+ const historyUrl='/workbooks/runs/'+runId+'/assistant-changes';
+ const changes=await (await request(historyUrl)).json();
+ assert.deepEqual(changes.changes,[{id:saved.id,at:saved.assistantAppliedAt,source:'assistant'}]);
+ const change=await (await request(historyUrl+'?changeId='+saved.id)).json();
+ assert.deepEqual(change.targets,targetIds);
+ assert.deepEqual(change.affectedDemands.map(item=>item.id).sort(),['N1','N3']);
+ assert.equal(change.before.scheduled,2);
+ assert.equal(change.after.scheduled,2);
+ const source=JSON.parse(fs.readFileSync(path.join(db,'state.json'),'utf8'));
+ assert.equal(source.runs.length,2);assert.equal(source.runs.find(r=>r.id===runId).resultHash,resultHash);
+ const controller=new AbortController();
+ const stream=await request(at+'/events'+query,{signal:controller.signal,headers:{'x-test-user':'admin'}});
+ assert.match(stream.headers.get('content-type'),/event-stream/);
+ const {value}=await stream.body.getReader().read();
+ assert.match(new TextDecoder().decode(value),/N2 遇到容量限制/);
+ controller.abort();
+
+ const savedReply={state:'answer',summary:'工作区的原始咨询答复。',durationMs:999,creditsUsed:999,model:'fake-model'};
+ function forwardedCallback(job,deliveryId){
+  return request(assistantCallbackPath,{method:'POST',headers:{'content-type':'application/json'},
+   body:JSON.stringify({correlationId:job.id,runId:deliveryId,returnTo:{workspaceId:'APS-Test2',appId:'aps-test2-r1'},text:'不得采用这段内容'})});
+ }
+ const forwarded=(await submit('consult','分钟级排程方式是什么？')).job;
+ const workerResult={...verifiedWorkerReply(forwarded,savedReply),createdAt:timing.createdAt,completedAt:timing.completedAt,
+  done:{usage:{total_tokens:4200,input_tokens:2900,output_tokens:100}}};
+ workerResults.set(forwarded.deliveryId,{...workerResult,returnTo:{...workerResult.returnTo,correlationId:randomUUID()}});
+ assert.equal((await forwardedCallback(forwarded)).status,503);
+ assert.equal((await history()).at(-1).status,'waiting');
+ workerResults.set(forwarded.deliveryId,workerResult);
+ assert.equal((await forwardedCallback(forwarded)).status,204);
+ const returned=(await history()).at(-1);
+ assert.equal(returned.reply.summary,savedReply.summary);
+ assert.equal(returned.receipt,undefined);
+ assert.ok(returned.recoveredAt);
+ assert.deepEqual(returned.replyStats,{elapsedMs:102345,totalTokens:4200,inputTokens:2900,outputTokens:100});
+ assert.equal((await forwardedCallback(forwarded)).status,204);
+ assert.equal((await history()).at(-1).updatedAt,returned.updatedAt);
+
+ const lost=(await submit('consult','排程复杂度是多少？')).job;
+ workerResults.set(lost.deliveryId,verifiedWorkerReply(lost,savedReply));
+ assert.deepEqual(await history('other',true),[]);
+ assert.equal((await history()).at(-1).status,'waiting');
+ assert.equal((await history('admin',true)).at(-1).reply.summary,savedReply.summary);
+
+ loseReceipt=true;
+ const missed=(await submit('consult','核对丢失提交回执。')).job;
+ loseReceipt=false;
+ assert.equal(missed.code,'MISSING_WORKSPACE_RECEIPT');
+ const delivered='dlv_receipt_lost',lateJob={...missed,deliveryId:delivered};
+ workerResults.set(delivered,{...verifiedWorkerReply(lateJob,savedReply),result:'{"state":"answer","summary":"被截断'});
+ assert.equal((await forwardedCallback(missed,delivered)).status,503);
+ assert.equal((await history()).at(-1).code,'WORKSPACE_REPLY_INCOMPLETE');
+ assert.equal((await callback(missed,savedReply)).status,204);
+ assert.equal((await waitForReply(missed)).reply.summary,savedReply.summary);
+
+ const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jY1sAAAAASUVORK5CYII=';
+ const image={type:'image/png',data:png};
+ assert.equal((await post({id:randomUUID(),mode:'consult',images:[{...image,data:'YWJj'}]})).status,422);
+ assert.equal((await post({id:randomUUID(),mode:'consult',images:[image,image,image,image]})).status,413);
+ assert.equal((await post({id:randomUUID(),mode:'plan',images:[image]})).status,422);
+ const screenshot=await submit('consult','',{images:[image]});
+ assert.deepEqual(screenshot.job.imageFiles,['screenshot-1.png']);
+ assert.deepEqual(uploadFiles,[{...image,name:'screenshot-1.png'}]);
+ const imagePrompt=JSON.parse(calls.at(-1).prompt.split('\n').at(-1));
+ assert.deepEqual(imagePrompt.imageFiles,['screenshot-1.png']);
+ assert.match(imagePrompt.question,/截图/);
+ assert.equal((await post(screenshot.requestBody)).status,200);
+ assert.equal((await post({...screenshot.requestBody,images:[image,image]})).status,409);
+ assert.equal(uploadFiles.length,1);
+ assert.equal((await callback(screenshot.job,{state:'answer',summary:'已读截图。'})).status,204);
+ const imageTurn=(await history()).at(-1);
+ assert.deepEqual(imageTurn.imageFiles,['screenshot-1.png']);
+ assert.equal(imageTurn.reply.summary,'已读截图。');
+ assert.ok(!JSON.stringify(imageTurn).includes(png));
+ assert.ok(!fs.readFileSync(path.join(dir,'aps-assistant',screenshot.job.id+'.json'),'utf8').includes(png));
+
+ const stale=await post({id:randomUUID(),mode:'plan',text:'优先调整 N2'});
+ assert.equal(stale.status,409);
+ assert.equal((await stale.json()).error,'ASSISTANT_PLAN_CHANGED');
+ const nextContext=await (await request('/workbooks/equipment/context?request='+encodeURIComponent(JSON.stringify({datasetId:d.id,version:d.version,runId:done.reply.runId})))).json();
+ identity=nextContext.identity;query='?identity='+encodeURIComponent(JSON.stringify(identity));
+ const nextHistory=await (await request(at+'/history'+query,{headers:{'x-test-user':'admin'}})).json();
+ assert.equal(nextHistory.sessionId,originalSession);
+ assert.ok(nextHistory.turns.some(turn=>turn.id===done.id&&turn.sourceRunId===runId));
+ assert.deepEqual(await history('other'),[]);
+ const openQuestion=await submit('plan','怎样改善今天的未排需求？');
+ const followUp=JSON.parse(calls.at(-1).prompt.split('\n').at(-1));
+ assert.equal(followUp.sessionId,originalSession);
+ assert.ok(followUp.previous.some(line=>line.summary==='已读截图。'));
+ assert.deepEqual(openQuestion.job.targets,[]);
+ await callback(openQuestion.job,{state:'blocked',summary:'可以查看资源紧张的需求，请补充编号。'});
+ assert.equal((await waitForReply(openQuestion.job)).reply.state,'blocked');
+
+ const conversational=await submit('plan','想先排 N2 和 N4，允许调整其他需求',{allowMove:true});
+ await callback(conversational.job,{state:'replan',summary:'建议先排 N2、N4。'});
+ const beforeTextApproval=calls.length;
+ const directText='按上一条建议，即刻生效';
+ const direct=await submit('plan',directText);
+ assert.equal(direct.job.mode,'direct-plan');
+ assert.equal(direct.job.proposalId,conversational.job.id);
+ assert.deepEqual(direct.job.targets,targetIds);
+ assert.equal((await post(direct.requestBody)).status,200);
+ const directDone=await waitForReply(direct.job);
+ assert.equal(calls.length,beforeTextApproval);
+ assert.match(directDone.reply.summary,/已经全部排入/);
+ const activated=await (await request('/workbooks/datasets/'+d.id+'/workbench?preferredRunId='+runId)).json();
+ assert.equal(activated.activeResultRunId,done.reply.runId);
+
+ assert.equal((await post({id:randomUUID(),mode:'direct-plan',text:'先排 N2；即刻生效'})).status,422);
+
+ failDispatch=true;
+ const failed=await submit('consult','测试发送异常');
+ assert.equal(failed.job.code,'WORKSPACE_HTTP_404');
+ assert.equal(failed.job.dispatchInfo.httpStatus,404);
+ assert.equal(failed.job.dispatchInfo.traceId,undefined);
+ assert.equal(failed.job.callbackInfo,undefined);
+ assert.doesNotMatch(JSON.stringify(failed.job),/fixture-secret|private upstream detail/);
+ timeoutDispatch=true;
+ const timeout=await submit('consult','核对网络超时');
+ assert.equal(timeout.job.code,'WORKSPACE_SUBMIT_UNCERTAIN');
+ assert.equal(timeout.job.dispatchInfo.failure,'timeout');
+ assert.equal(timeout.job.dispatchInfo.httpStatus,undefined);
+ assert.ok(timeout.job.dispatchInfo.durationMs>=0);
+ assert.doesNotMatch(JSON.stringify(timeout.job),/private network cause/);
+
+ const data=JSON.parse(fs.readFileSync(path.join(db,'state.json'),'utf8'));
+ const original=data.runs.find(run=>run.id===runId);
+ const manualId=randomUUID(),capacityId=randomUUID(),unrelatedId=randomUUID();
+ const manualAt='2090-01-01T00:00:00.000Z',capacityAt='2090-01-01T00:05:00.000Z';
+ data.runs.unshift({...original,id:manualId},{...original,id:capacityId,planRevision:{label:'V1 CR1',at:capacityAt,previousRunId:manualId}},
+  {...original,id:unrelatedId});
+ data.urgentPlans=[{datasetId:d.id,id:'linked',planVersions:[{runId:manualId,previousRunId:saved.id,at:manualAt},
+  {runId:capacityId,previousRunId:manualId,at:capacityAt},{runId:unrelatedId,previousRunId:runId,at:manualAt}]}];
+ fs.writeFileSync(path.join(db,'state.json'),JSON.stringify(data));
+ const historyOfCapacity='/workbooks/runs/'+capacityId+'/assistant-changes';
+ const inherited=await (await request(historyOfCapacity)).json();
+ assert.deepEqual(inherited.changes,[
+  {id:capacityId,at:capacityAt,source:'capacity'},
+  {id:manualId,at:manualAt,source:'manual'},
+  {id:saved.id,at:saved.assistantAppliedAt,source:'assistant'},
+ ]);
+ const manual=await (await request(historyOfCapacity+'?changeId='+manualId)).json();
+ assert.equal(manual.source,'manual');
+ assert.match(manual.findings[0],/手工采用/);
+ assert.equal((await request(historyOfCapacity+'?changeId='+unrelatedId)).status,404);
+});
+
+test('restart resumes the approved plan and replays its saved result without a second solve',async t=>{
+ for(const committed of [false,true]){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aps-plan-resume-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const jobs=path.join(dir,'aps-assistant');fs.mkdirSync(jobs);
+  const approvalId=randomUUID(),proposalId=randomUUID(),at=new Date().toISOString();
+  const identity={runId:'BASE',fingerprint:'FROZEN'},executionPlan={priorityDemandIds:['N2'],keepDeliveryDemandIds:[]};
+  const reply={state:'replan',summary:'按原分析先排 N2。',findings:[],recommendations:[],executionPlan};
+  const approved={id:approvalId,approvalId,proposalId,identity,mode:'apply-plan',status:'calculating',actor:'admin',reply,
+   targets:['N2'],allowMove:true,confirmedAt:at,executionStartedAt:at,executionAttempts:1,localExecution:true};
+  const file=id=>path.join(jobs,id+'.json');
+  fs.writeFileSync(file(proposalId),JSON.stringify({id:proposalId,identity,mode:'plan',status:'completed',actor:'admin',targets:['N2'],allowMove:true,reply}));
+  fs.writeFileSync(file(approvalId),JSON.stringify(approved));
+  const result={state:'updated',summary:'已排入并校验通过',runId:'NEW',applied:true,findings:[],recommendations:[]};
+  let executions=0;
+  const assistant=createWorkbookAssistant({dataDir:dir,env:{APS_DIALOG_WORKSPACE_ID:'APS-Test2',APS_DIALOG_RETURN_WORKSPACE_ID:'APS-Test2',
+   APS_DIALOG_API_KEY:'fixture',PRAETOR_API_URL:'https://example.test'},authorize(){},async runPlan(_ctx,job){
+    executions++;assert.deepEqual(job.executionPlan,executionPlan);return result;
+   }});
+  assistant.register(express.Router(),{readRun:id=>id==='BASE'?{result:{demandResults:[{id:'N2',status:'unplanned'}]}}:
+   {assistantOutcome:result,finishedAt:at},readMetadata:()=>({runs:committed?[{id:'NEW',assistantJobId:approvalId}]:[]})});
+  await new Promise(resolve=>setImmediate(resolve));
+  await new Promise(resolve=>setImmediate(resolve));
+  const after=JSON.parse(fs.readFileSync(file(approvalId),'utf8'));
+  assert.equal(after.status,'completed');
+  assert.equal(after.reply.runId,'NEW');
+  assert.equal(after.replyStats.creditsUsed,0);
+  assert.equal(executions,committed?0:1);
+ }
+});

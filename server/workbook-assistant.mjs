@@ -1,0 +1,437 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {createHash,createHmac,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {praetorActor,readPraetorIdentityConfig,requireHuman} from '@praetor/lite-app-server';
+import {openStore,subjectKey} from './auth/store.mjs';
+import {isTrustedWrite} from './write-request.mjs';
+import {workbookDateLabel,assistantInstruction,assistantReply} from './workbook-assistant-contract.mjs';
+import {assistantExecutionPlan,assistantPlanProtection} from './workbook-assistant-plan.mjs';
+import {createWorkbookQueryReader,workbookQueryBoundContext} from './workbook-query-report-context.mjs';
+import {demandDeliveryEvidence,demandDeliveryExplanation} from './workbook-delivery-summary.mjs';
+import {assistantConfig} from './companion/operations.mjs';
+import {readAssistantImages} from './workbook-assistant-images.mjs';
+import {approvesPreviousPlan,requestsImmediatePlan} from '../src/lib/assistant-plan-intent.ts';
+import {currentWorkbookRuns,workbookPlanId} from './workbook-read-metadata.mjs';
+
+export const assistantCallbackPath='/praetor/agent-result';
+const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const busy=new Set(['submitting','waiting','unconfirmed','calculating']);
+const awaitingResult=new Set(['submitting','waiting','unconfirmed']);
+const deliveryPattern=/^dlv_[\w-]{1,120}$/;
+const recoverableModes=new Set(['consult','plan','rule','apply','apply-plan','direct-plan']);
+const retryablePlanErrors=new Set(['PLAN_INTERRUPTED','PLAN_EXECUTION_FAILED']);
+const problem=(status,code,message)=>Object.assign(Error(message),{status,code});
+const key=(...items)=>createHash('sha256').update(JSON.stringify(items)).digest('hex');
+const time=()=>new Date().toISOString();
+const effects={consult:['answer','blocked'],plan:['replan','blocked'],'apply-plan':['replan','blocked'],'direct-plan':['replan','blocked'],rule:['proposal','blocked'],apply:['applied','blocked']};
+const demandTokens=text=>new Set(text.toUpperCase().match(/[A-Z0-9][A-Z0-9_-]*/g));
+
+function runStatistics(event={},sentAt,receivedAt){
+ const timestamp=value=>typeof value==='string'?Date.parse(value):NaN;
+ const nonNegative=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value:undefined;
+ const completed=timestamp(event.completedAt),started=timestamp(event.startedAt);
+ const submitted=timestamp(event.createdAt),localStart=timestamp(sentAt),localEnd=timestamp(receivedAt);
+ const durationMs=nonNegative(event.durationMs)??nonNegative(event.done?.durationMs)??nonNegative(completed-started);
+ const elapsedMs=nonNegative(completed-(Number.isFinite(submitted)?submitted:localStart))??nonNegative(localEnd-localStart);
+ const creditsUsed=nonNegative(event.creditsUsed)??nonNegative(event.done?.creditsUsed)??nonNegative(event.usage?.creditsUsed)??nonNegative(event.usage?.credits_used);
+ const model=[event.model,event.done?.model,event.usage?.model].find(value=>typeof value==='string'&&
+  /^(?!(?:ak|sk)[_-])[a-z\d][a-z\d._:/-]{0,99}$/i.test(value));
+ const tokens=(...fields)=>{
+  for(const source of [event.usage,event.done?.usage,event.done,event]){
+   for(const field of fields)if(Number.isSafeInteger(source?.[field])&&source[field]>=0)return source[field];
+  }
+ };
+ return {durationMs,elapsedMs,creditsUsed,model,totalTokens:tokens('totalTokens','total_tokens'),
+  inputTokens:tokens('inputTokens','input_tokens','promptTokens','prompt_tokens'),
+  outputTokens:tokens('outputTokens','output_tokens','completionTokens','completion_tokens')};
+}
+
+function planTargets(demands,text){
+ const byId=new Map(demands.map(demand=>[demand.id.toUpperCase(),demand.id]));
+ const prefixes=new Set(),numericLengths=new Set(),aliases=new Map();
+ for(const [code,id] of byId){
+  const match=code.match(/^([A-Z][A-Z_-]*)(\d+)$/);
+  if(!match)continue;
+  const [,prefix,number]=match;
+  prefixes.add(prefix);
+  if(number.length>=3){
+   numericLengths.add(number.length);
+   aliases.set(number,aliases.has(number)?null:id);
+  }
+ }
+ const targets=new Set(),unresolved=[];
+ for(const token of demandTokens(text)){
+  const exact=byId.get(token);
+  if(exact){targets.add(exact);continue;}
+  const alias=aliases.get(token);
+  if(alias){targets.add(alias);continue;}
+  if(/^\d+$/.test(token)&&numericLengths.has(token.length)||prefixes.has(token.match(/^([A-Z][A-Z_-]*)\d+$/)?.[1]))unresolved.push(token);
+ }
+ for(const match of text.toUpperCase().matchAll(/([A-Z][A-Z_-]*\d+)((?:\s*(?:、|，|,|和|与|及)\s*\d+(?![A-Z0-9_-]|\s*(?:天|日|月|年|小时|分钟|公斤|千克|吨|%|％)))+)/g)){
+  const [,anchor,suffixes]=match;
+  if(!byId.has(anchor))continue;
+  const digits=anchor.match(/\d+$/)[0];
+  for(const suffix of suffixes.match(/\d+/g)){
+   if(suffix.length>=digits.length)continue;
+   const expanded=anchor.slice(0,-suffix.length)+suffix,id=byId.get(expanded);
+   if(id)targets.add(id);else unresolved.push(expanded);
+  }
+ }
+ if(unresolved.length)throw problem(422,'ASSISTANT_DEMAND_UNRESOLVED','这些需求编号不在当前排程中或不唯一，请核对后填写完整编号：'+unresolved.join('、'));
+ return [...targets];
+}
+
+function connection(env){
+ const workspace=env.APS_DIALOG_WORKSPACE_ID,secret=env.APS_DIALOG_API_KEY;
+ if(!workspace||!secret||workspace!==env.APS_DIALOG_RETURN_WORKSPACE_ID||!env.PRAETOR_API_URL)return null;
+ const url=new URL(env.PRAETOR_API_URL);
+ if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)return null;
+ const basePath=(env.PRAETOR_BASE_PATH||'').replace(/^\/+|\/+$/g,'');
+ const pathname=url.pathname.replace(/\/+$/,'');
+ if(basePath&&!pathname.endsWith('/'+basePath))url.pathname=pathname+'/'+basePath;
+ return {workspace,secret,url:url.href.replace(/\/+$/,'')};
+}
+
+export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,authorize,runPlan}){
+ const dir=path.join(dataDir,'aps-assistant'),listeners=new Map();
+ let worker=null;
+ try{worker=connection(env);}catch{/* Surface invalid configuration through status. */}
+ const identity=authorize?true:readPraetorIdentityConfig(env);
+ const store=identity&&!authorize?openStore(dataDir):null;
+ const configured=!!worker&&!!identity&&env.PRAETOR_APP_MODE!=='dev';
+ let signatureSecret;
+ if(configured){
+  fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  const secretFile=path.join(dir,'callback-key');
+  try{fs.writeFileSync(secretFile,randomBytes(32).toString('hex'),{mode:0o600,flag:'wx'});}
+  catch(error){if(error.code!=='EEXIST')throw error;}
+  signatureSecret=fs.readFileSync(secretFile,'utf8');
+ }
+ let workbook,readContext;
+ const sessionKey=(actor,ref,planId)=>'aps-plan-'+key(worker.workspace,actor,ref.datasetId,ref.version,planId);
+ const channel=job=>job.sessionId||sessionKey(job.actor,job.identity,
+  workbookPlanId(workbook.readMetadata().runs.find(run=>run.id===job.identity.runId)||{id:job.identity.runId}));
+ const file=id=>path.join(dir,id+'.json');
+ function read(id){
+  if(typeof id!=='string'||!uuid.test(id))return;
+  try{return JSON.parse(fs.readFileSync(file(id),'utf8'));}
+  catch(error){if(error.code!=='ENOENT')throw error;}
+ }
+ const visible=({id,mode,status,createdAt,updatedAt,text,identity,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove,targets,imageFiles,dispatchInfo,callbackInfo,resultRecovery,replyStats,localExecution})=>
+  ({id,mode,status,createdAt,updatedAt,text,sourceRunId:identity.runId,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove:mode==='plan'?allowMove:undefined,
+   targets:mode==='plan'||mode==='direct-plan'?targets:undefined,imageFiles,dispatchInfo,callbackInfo,recoveredAt:resultRecovery?.at,
+   localExecution,replyStats:replyStats??(reply?runStatistics({completedAt:resultRecovery?.completedAt},createdAt,callbackInfo?.at):undefined)});
+ function save(job){
+  job.updatedAt=time();
+  const tmp=file(job.id)+'.'+randomUUID()+'.tmp';
+  try{fs.writeFileSync(tmp,JSON.stringify(job),{mode:0o600,flag:'wx'});fs.renameSync(tmp,file(job.id));}
+  finally{fs.rmSync(tmp,{force:true});}
+  for(const listener of listeners.get(channel(job))||[])listener(visible(job));
+  return job;
+ }
+ function planSession(actor,{identity,run}){
+  const planId=workbookPlanId(run),revisions=workbook.readMetadata().runs.filter(r=>
+   r.datasetId===run.datasetId&&r.version===run.version&&workbookPlanId(r)===planId);
+  return {id:sessionKey(actor,identity,planId), actor, identity, ids:new Set(revisions.map(r=>r.id)), current:currentWorkbookRuns(revisions)[0]};
+ }
+ function session({id,actor,identity,ids}){
+  return fs.readdirSync(dir).filter(name=>name.endsWith('.json')).map(name=>read(name.slice(0,-5)))
+   .filter(j=>j?.actor===actor&&(j.sessionId===id||!j.sessionId&&j.identity.datasetId===identity.datasetId&&
+    j.identity.version===identity.version&&ids.has(j.identity.runId))).sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+ }
+ const status=()=>!worker?{available:false,code:'WORKSPACE_LINK_REQUIRED',message:'应用尚未取得 APS-Test2 工作区的调用与回传授权。'}
+  :!identity?{available:false,code:'MANAGED_IDENTITY_REQUIRED',message:'请为此应用启用托管身份后使用 AI 助手。'}
+  :env.PRAETOR_APP_MODE==='dev'?{available:false,code:'INACTIVE_RETURN_TARGET',message:'工作区回执由平台发往正式应用。当前预览可查看窗口。'}
+  :{available:true,code:'READY',message:'已配置 APS-Test2 工作区通道。'};
+ const requireConnection=()=>{const s=status();if(!s.available)throw problem(503,s.code,s.message);};
+ const actorMiddleware=praetorActor({env});
+ const principal=(req,res,next)=>{
+  if(!configured){const s=status();return res.status(503).json({error:s.code,message:s.message});}
+  return authorize?authorize(req,res,next):actorMiddleware(req,res,()=>{
+   try{
+    const actor=subjectKey(requireHuman(req)),member=store.member(actor);
+    if(member?.status!=='active')throw problem(403,'ASSISTANT_MEMBER_REQUIRED','当前账号还未加入此应用的 AI 助手成员。');
+    req.apsAssistant={actor,role:member.role};next();
+   }catch(error){res.status(error.status||403).json({error:error.code||'ASSISTANT_USER_REQUIRED',message:error.code?error.message:'请使用已授权的账号登录。'});}
+  });
+ };
+ const rights=(user,mode)=>mode==='apply'?user.role==='admin':['plan','apply-plan'].includes(mode)?['admin','planner','supervisor'].includes(user.role):true;
+ const api=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(error=>{
+  if(res.headersSent)return next(error);
+  res.status(error.status||500).json({error:error.code||'ASSISTANT_ERROR',message:error.status?error.message:'AI 助手暂时无法处理，请查看诊断信息。'});
+ });
+ const context=(ref,req)=>workbookQueryBoundContext(workbook,ref,workbook.actorKey(req),readContext);
+ function evidence(v,text,targets){
+  const p=v.run.result,demands=p.demandResults||[],requested=new Set(targets);
+  const words=demandTokens(text);
+  const selected=demands.filter(r=>requested.has(r.id)||words.has(r.id.toUpperCase()));
+  const selectedIds=new Set(selected.slice(0,8).map(r=>r.id));
+  const tasks=(p.tasks||[]).filter(task=>(task.demandIds||[task.orderId]).some(id=>selectedIds.has(id)));
+  const index=demandDeliveryEvidence(v.input,p);
+  const counts=new Map();
+  for(const finding of p.findings||[]){const code=finding.code||'未分类';counts.set(code,(counts.get(code)||0)+1);}
+  const summary={selected:demands.length,scheduled:demands.filter(r=>r.status==='scheduled').length,
+   late:demands.filter(r=>r.status==='scheduled'&&r.lateDays>0).length,algorithm:p.solver?.optimizationAlgorithm?.name||p.solver?.actual||null,
+   findings:Object.fromEntries(counts)};
+  return {...summary,policy:{startDay:v.run.selection.startDay,endDay:v.run.selection.endDay,maxLateDays:v.run.selection.maxLateDays,
+   frozenCapacityScenario:Boolean(v.input.scenarioConditions),
+   allowDemandMerge:v.run.selection.allowDemandMerge===true,allowShiftBackfill:v.run.selection.allowShiftBackfill!==false},
+   independentCheck:p.verification&&{status:p.verification.status,scope:p.verification.scope,notChecked:p.verification.notChecked,
+    issues:p.verification.issues?.slice(0,5).map(issue=>String(issue).slice(0,300))},
+   taskCount:tasks.length,timeUnit:p.timeUnit||'day',minuteOrigin:v.identity.minuteOrigin,
+   tasks:tasks.slice(0,10).map(t=>({id:t.id,demandIds:(t.demandIds||[t.orderId]).filter(id=>selectedIds.has(id)),
+    operation:t.operation||t.routeStepId,machine:t.machine,crew:t.crew,people:t.people,tools:t.tools,start:t.start,end:t.end})),
+   demands:selected.slice(0,8).map(r=>({id:r.id,product:r.productId,quantity:r.quantity,unit:r.unit,status:r.status,reason:demandDeliveryExplanation(v.input,p,r,index).slice(0,210),
+    due:workbookDateLabel(r.latestArrivalDay,v.identity.dayZero),arrival:workbookDateLabel(r.arrivalDay,v.identity.dayZero),lateDays:r.lateDays}))};
+ }
+ function payloadContext(v,text,targets){return {runId:v.run.id,version:v.run.version,dataset:v.run.datasetId,...evidence(v,text,targets)};}
+ const runUrl=()=>worker.url+'/api/open/workspaces/'+encodeURIComponent(worker.workspace)+'/runs';
+ function acceptResult(job,result){
+  if(job.mode==='plan'&&result.state==='replan'){
+   const run=workbook.readRun(job.identity.runId);
+   const executionPlan=job.targets?.length&&run?.result&&assistantExecutionPlan(job.targets,result,run);
+   if(!executionPlan)return save({...job,status:'completed',code:undefined,reply:{state:'blocked',
+    summary:job.targets?.length?'方案的试排范围与当前排程不一致，请重新分析。':'请补充要调整的需求编号。',findings:[],recommendations:[]}});
+   return save({...job,status:'completed',code:undefined,reply:{...result,executionPlan}});
+  }
+  if(!['apply-plan','direct-plan'].includes(job.mode)||result.state!=='replan')return save({...job,status:'completed',code:undefined,reply:result});
+  return startExecution(job,result);
+ }
+ function finishExecution(job,outcome,at=time()){
+  const executionMs=Math.max(0,Date.parse(at)-Date.parse(job.executionStartedAt||at));
+  return save({...job,status:'completed',code:undefined,reply:{...outcome,findings:[
+   (outcome.applied?'已执行方案 · ':'已确认方案 · ')+job.reply.summary,...outcome.findings]},replyStats:{...job.replyStats,executionMs,
+   ...(job.localExecution?{creditsUsed:0}:{})}});
+ }
+ function startExecution(job,result){
+  const proposal=read(job.proposalId),member=store?.member(job.actor);
+  const matchesProposal=proposal?.mode==='plan'&&proposal.status==='completed'&&
+   proposal.reply?.state==='replan'&&proposal.actor===job.actor&&proposal.identity.fingerprint===job.identity.fingerprint&&
+   proposal.allowMove===job.allowMove&&JSON.stringify(job.targets)===JSON.stringify(proposal.targets);
+  const matchesApproval=job.mode==='direct-plan'?requestsImmediatePlan(job.text)&&
+   (job.proposalId?approvesPreviousPlan(job.text)&&matchesProposal:true):matchesProposal;
+  if(job.approvalId!==job.id||!job.confirmedAt||!matchesApproval||!job.targets?.length||
+     store&&(member?.status!=='active'||!rights(member,'apply-plan')))
+   return save({...job,status:'failed',code:'ASSISTANT_APPROVAL_INVALID'});
+  const approved=proposal?.reply??result,base=workbook.readRun(job.identity.runId);
+  const executionPlan=base?.result&&assistantExecutionPlan(job.targets,approved,base);
+  if(!executionPlan)return save({...job,status:'failed',code:'ASSISTANT_APPROVAL_INVALID'});
+  const prior=workbook.readMetadata().runs.find(run=>run.assistantJobId===job.id&&!run.deletedAt);
+  const committed=prior&&workbook.readRun(prior.id);
+  if(committed?.assistantOutcome)return finishExecution({...job,reply:approved},committed.assistantOutcome,committed.finishedAt);
+  if((job.executionAttempts||0)>=2)return save({...job,status:'failed',code:'PLAN_INTERRUPTED'});
+  const calculating=save({...job,status:'calculating',code:undefined,reply:approved,executionPlan,
+   executionStartedAt:time(),executionAttempts:(job.executionAttempts||0)+1});
+  setImmediate(()=>{
+   void Promise.resolve().then(()=>runPlan(workbook,calculating,approved)).then(outcome=>{
+    const fresh=read(job.id);
+    if(fresh?.status==='calculating')finishExecution(fresh,outcome);
+   }).catch(error=>{
+    const fresh=read(job.id);
+    if(fresh?.status==='calculating')save({...fresh,status:'failed',code:error.code||'PLAN_EXECUTION_FAILED'});
+   });
+  });
+  return calculating;
+ }
+ async function recoverWorkerResult(id,returnAppId,hintDelivery){
+  const job=read(id);
+  const deliveryId=job?.deliveryId||hintDelivery;
+  if(!configured||!recoverableModes.has(job?.mode)||!awaitingResult.has(job.status)||!deliveryPattern.test(deliveryId||''))return job;
+  let run;
+  try{
+   const response=await fetchRun(runUrl()+'/'+encodeURIComponent(deliveryId),{
+    headers:{Authorization:'Bearer '+worker.secret},redirect:'error',signal:AbortSignal.timeout(5000)
+   });
+   if(response.ok)run=await response.json();
+  }catch{/* Keep the original request pending if the workspace cannot be reached. */}
+  const current=read(id),target=run?.returnTo;
+  if(!current||current.deliveryId&&current.deliveryId!==deliveryId||!awaitingResult.has(current.status)||
+     run?.id!==deliveryId||run.workspaceId!==worker.workspace||target?.workspaceId!==worker.workspace||
+     target.correlationId!==id||target.path!==assistantCallbackPath||!target.appId||returnAppId&&target.appId!==returnAppId)return current;
+  const resultRecovery={source:'praetor-open-agent-api',deliveryId:run.id,completedAt:run.completedAt,at:time()};
+  const fetched={...current,deliveryId,resultRecovery,replyStats:runStatistics(run,current.createdAt)};
+  if(['failed','interrupted','cancelled'].includes(run.status))return save({...fetched,status:'failed',code:'WORKSPACE_'+run.status.toUpperCase()});
+  if(run.status!=='completed')return current.deliveryId?current:save({...current,deliveryId,status:'waiting',code:undefined});
+  const reply=assistantReply(run.result,effects[current.mode]);
+  if(reply)return acceptResult(fetched,reply);
+  if(current.code==='WORKSPACE_REPLY_INCOMPLETE')return current;
+  return save({...fetched,status:'unconfirmed',code:'WORKSPACE_REPLY_INCOMPLETE'});
+ }
+ async function dispatch(job,prompt,images){
+  let dispatchInfo;
+  const started=performance.now();
+  const timing=()=>({at:time(),durationMs:Math.round(performance.now()-started)});
+  try{
+   const fields={title:'APS AI 助手 · '+(job.sessionId?.slice(9,21)||job.mode),prompt,correlationId:job.id,callbackSecret:signatureSecret,
+    returnTo:{workspaceId:worker.workspace,path:assistantCallbackPath}};
+   const headers={Authorization:'Bearer '+worker.secret};
+   let body;
+   if(images.length){
+    body=new FormData();
+    for(const [field,value] of Object.entries(fields))body.set(field,typeof value==='string'?value:JSON.stringify(value));
+    for(const image of images)body.append('files',new Blob([image.bytes],{type:image.type}),image.name);
+   }else{
+    headers['Content-Type']='application/json';
+    body=JSON.stringify(fields);
+   }
+   const response=await fetchRun(runUrl(),{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),headers,body
+   });
+   const traceId=response.headers.get('x-request-id')||response.headers.get('x-trace-id');
+   dispatchInfo={httpStatus:response.status,...timing(),...(/^(?!ak_|sk_)[\w-]{1,100}$/i.test(traceId||'')?{traceId}:{})};
+   const latest=read(job.id);
+   if(latest.status!=='submitting')return latest;
+   if(!response.ok){
+    const known=response.status>=400&&response.status<500;
+    return save({...latest,dispatchInfo,status:known?'failed':'unconfirmed',code:'WORKSPACE_HTTP_'+response.status});
+   }
+   const result=await response.json(),current=read(job.id);
+   if(current.status!=='submitting')return current;
+   if(typeof result.id!=='string'||!deliveryPattern.test(result.id))return save({...current,dispatchInfo,status:'unconfirmed',code:'MISSING_WORKSPACE_RECEIPT'});
+   return save({...current,dispatchInfo,status:'waiting',deliveryId:result.id});
+  }catch(error){
+   dispatchInfo={...timing(),...dispatchInfo,
+    failure:dispatchInfo?'response':error?.name==='TimeoutError'||error?.name==='AbortError'?'timeout':'transport'};
+   const current=read(job.id);
+   return current.status==='submitting'?save({...current,dispatchInfo,status:'unconfirmed',code:'WORKSPACE_SUBMIT_UNCERTAIN'}):current;
+  }
+ }
+ function register(router,ctx){
+  workbook=ctx;
+  readContext=createWorkbookQueryReader(ctx);
+  if(configured)for(const name of fs.readdirSync(dir)){
+   const job=name.endsWith('.json')&&read(name.slice(0,-5));
+   if(job?.status==='submitting')save({...job,status:'unconfirmed',code:'WORKSPACE_SUBMIT_UNCERTAIN'});
+   if(job?.status==='calculating'){
+    if(job.reply?.state==='replan')setImmediate(()=>{try{startExecution(job,job.reply);}catch{save({...job,status:'failed',code:'PLAN_INTERRUPTED'});}});
+    else save({...job,status:'failed',code:'PLAN_INTERRUPTED'});
+   }
+  }
+  const base='/assistant';
+  router.get(base+'/status',(_req,res)=>{
+   const {mode,diagnostics:{deploymentGeneration,appInstanceId,serverTime}}=assistantConfig(env);
+   res.set('Cache-Control','no-store');
+   res.json({...status(),runtime:{mode:mode==='dev'?'dev':'prod',deploymentGeneration,appInstanceId,serverTime},
+    ...(worker?{workspace:{id:worker.workspace}}:{})});
+  });
+  router.get(base+'/history',principal,api(async(req,res)=>{
+   const v=context(JSON.parse(req.query.identity||'null'),req),user=req.apsAssistant;
+   const scope=planSession(user.actor,v);
+   if(req.query.recover==='1'){
+    const pending=session(scope).findLast(job=>recoverableModes.has(job.mode)&&awaitingResult.has(job.status)&&job.deliveryId);
+    if(pending)await recoverWorkerResult(pending.id);
+   }
+   res.set('Cache-Control','no-store');
+   res.json({sessionId:scope.id,currentRunId:scope.current?.id,turns:session(scope).map(visible),canPlan:rights(user,'plan'),canApply:rights(user,'apply')});
+  }));
+  router.get(base+'/events',principal,api((req,res)=>{
+   const v=context(JSON.parse(req.query.identity||'null'),req),actor=req.apsAssistant.actor;
+   const scope=planSession(actor,v),id=scope.id,list=listeners.get(id)||new Set();
+   res.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'});
+   res.flushHeaders();
+   const send=turn=>res.write('data: '+JSON.stringify(turn)+'\n\n');
+   list.add(send);listeners.set(id,list);
+   for(const turn of session(scope))send(visible(turn));
+   const heartbeat=setInterval(()=>res.write(': keepalive\n\n'),12000);
+   const refresh=setTimeout(()=>res.end(),55000);
+   res.on('close',()=>{clearInterval(heartbeat);clearTimeout(refresh);list.delete(send);if(!list.size)listeners.delete(id);});
+  }));
+  router.post(base+'/turns',principal,api(async(req,res)=>{
+   requireConnection();
+   if(!isTrustedWrite(req))throw problem(403,'ASSISTANT_CSRF','请从工作台提交问题。');
+   const {id,identity:ref,mode,proposalId,allowMove:requestedMove=false}=req.body,user=req.apsAssistant;
+   const text=typeof req.body.text==='string'?req.body.text.trim():'';
+   const direct=mode==='plan'&&requestsImmediatePlan(text),workMode=direct?'direct-plan':mode;
+   const previousPlan=direct&&approvesPreviousPlan(text);
+   const confirmation=mode==='apply'||mode==='apply-plan';
+   if(typeof id!=='string'||!uuid.test(id)||!Object.hasOwn(effects,mode)||mode==='direct-plan'||typeof requestedMove!=='boolean'||
+    (confirmation?!uuid.test(String(proposalId||''))||requestedMove||!!text||req.body.images!==undefined:
+     proposalId!==undefined||text.length>4000||(!text&&mode!=='consult')))
+    throw problem(422,'ASSISTANT_INPUT','请填写有效的问题或选择待确认的建议。');
+   if(!rights(user,mode))throw problem(403,'ASSISTANT_ACTION','当前账号无权执行这项操作。');
+   const v=context(ref,req);
+   if(!v.run?.result)throw problem(422,'ASSISTANT_NO_PLAN','请先打开一个已保存的排程结果。');
+   const images=readAssistantImages(req.body.images);
+   if(!confirmation&&!text&&!images.length)throw problem(422,'ASSISTANT_INPUT','请填写问题或添加图片。');
+   const imageFiles=images.length?images.map(image=>image.name):undefined;
+   const imageFingerprint=images.length?key(...images.map(image=>[image.type,image.digest])):undefined;
+   const question=text||(!confirmation?'请结合当前排程分析截图。':'');
+   const prior=read(id);
+   if(prior){
+    if(prior.actor!==user.actor||prior.identity.fingerprint!==v.identity.fingerprint||prior.mode!==workMode||
+     !previousPlan&&prior.proposalId!==proposalId||!confirmation&&(prior.text!==question||prior.imageFingerprint!==imageFingerprint||
+      !previousPlan&&prior.allowMove!==requestedMove))
+     throw problem(409,'ASSISTANT_REQUEST_CONFLICT','请求已存在，请刷新当前对话。');
+    return res.json(visible(prior));
+   }
+   const scope=planSession(user.actor,v),history=session(scope);
+   if(history.some(j=>busy.has(j.status)&&j.status!=='unconfirmed'))throw problem(409,'ASSISTANT_BUSY','APS-Test2 正在处理本对话的上一条请求。');
+   const planConfirmation=mode==='apply-plan';
+   if(mode==='plan'||planConfirmation){
+    if(scope.current?.id!==v.run.id)throw problem(409,'ASSISTANT_PLAN_CHANGED','当前排程已有更新，请打开更新后的结果再试排。');
+    const protection=assistantPlanProtection(workbook,v.run,v.input);
+    if(protection)throw problem(422,'ASSISTANT_PLAN_PROTECTED',protection);
+   }
+   const compatible=history.filter(j=>j.identity.fingerprint===v.identity.fingerprint);
+   const proposal=previousPlan?compatible.findLast(j=>j.mode==='plan'&&j.status==='completed'&&j.reply?.state==='replan'&&j.targets?.length):
+    confirmation?compatible.find(j=>j.id===proposalId&&j.status==='completed'&&
+     (planConfirmation?j.mode==='plan'&&j.reply?.state==='replan':j.mode==='rule'&&j.reply?.state==='proposal')):null;
+   if((confirmation||previousPlan)&&(!proposal||history.some(j=>j.proposalId===proposal.id&&
+    !(j.status==='failed'&&retryablePlanErrors.has(j.code)&&(planConfirmation||previousPlan)))))
+    throw problem(409,'ASSISTANT_PROPOSAL_INVALID','建议已执行或已失效，请查看对话中的最新状态。');
+   const targets=planConfirmation||previousPlan?proposal.targets:mode==='plan'?planTargets(v.run.result.demandResults,text):[];
+   if(direct&&!targets.length)throw problem(422,'ASSISTANT_DEMAND_REQUIRED','请明确要调整的需求编号，或在对话中先取得调整建议。');
+   const allowMove=planConfirmation||previousPlan?proposal.allowMove:requestedMove;
+   const confirmedAt=proposal||direct?time():undefined;
+   if(planConfirmation||previousPlan){
+    const executing=startExecution({id,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,
+     proposalId:proposal.id,approvalId:id,confirmedAt,text:previousPlan?question:'确认调整排程 · '+targets.join('、'),imageFiles,imageFingerprint,
+     createdAt:confirmedAt,sessionId:scope.id,localExecution:true},proposal.reply);
+    return res.status(202).json(visible(executing));
+   }
+   const prompt=assistantInstruction({mode:workMode,text:proposal?.text||question,context:payloadContext(v,proposal?.text||text,targets),targets,allowMove,imageFiles,
+    approved:confirmedAt?{id,confirmedAt,...(proposal?{proposalId:proposal.id,reply:proposal.reply}:{}),...(direct?{source:'message'}:{})}:undefined,
+    sessionId:scope.id,history:history.filter(j=>j.status==='completed').slice(-6).map(j=>({question:j.text,summary:j.reply?.summary}))});
+   if(Buffer.byteLength(prompt)>32*1024)throw problem(422,'ASSISTANT_INPUT_TOO_LARGE','问题和相关资料较多，请缩短本次问题。');
+   const job=save({id,sessionId:scope.id,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,proposalId:proposal?.id,approvalId:confirmedAt?id:undefined,confirmedAt,
+    text:planConfirmation?'确认调整排程 · '+targets.join('、'):mode==='apply'?'确认执行本条规则建议':question,imageFiles,imageFingerprint,createdAt:time(),status:'submitting'});
+   res.status(202).json(visible(await dispatch(job,prompt,images)));
+  }));
+ }
+ const callback=api(async(req,res)=>{
+  requireConnection();
+  const delivery=req.get('X-Praetor-Delivery')||'',event=req.get('X-Praetor-Event'),signature=req.get('X-Praetor-Signature')||'';
+  if(!Buffer.isBuffer(req.body))throw problem(422,'ASSISTANT_EVENT','回传正文格式无效。');
+  if(!signature){
+   // Some app relays remove the webhook headers. Treat the body only as a hint;
+   // accept a result only after reading the original run with the app's own grant.
+   let hint;
+   try{hint=JSON.parse(req.body.toString('utf8'));}catch{/* Reject malformed hints below. */}
+   const job=read(hint?.correlationId),target=hint?.returnTo;
+   if(!recoverableModes.has(job?.mode)||target?.workspaceId!==worker.workspace||!target.appId)
+    throw problem(401,'ASSISTANT_BAD_SIGNATURE','回传签名校验失败。');
+   const hintDelivery=[hint.deliveryId,hint.runId,hint.id].find(value=>typeof value==='string'&&deliveryPattern.test(value));
+   const recovered=await recoverWorkerResult(job.id,target.appId,hintDelivery);
+   if(!['completed','failed','calculating'].includes(recovered?.status))
+    throw problem(503,'ASSISTANT_RESULT_PENDING','暂未取得同一任务的工作区结果，请重试回传。');
+   return res.sendStatus(204);
+  }
+  const expected=createHmac('sha256',signatureSecret).update(delivery+'.').update(req.body).digest('hex');
+  if(!delivery||!/^sha256=[0-9a-f]{64}$/.test(signature)||!timingSafeEqual(Buffer.from(expected),Buffer.from(signature.slice(7))))
+   throw problem(401,'ASSISTANT_BAD_SIGNATURE','回传签名校验失败。');
+  const reply=JSON.parse(req.body.toString('utf8')),job=read(reply.correlationId);
+  if(!job||reply.returnTo?.workspaceId!==worker.workspace)throw problem(404,'ASSISTANT_JOB_UNKNOWN','未找到对应的请求。');
+  if(!['submitting','waiting','unconfirmed'].includes(job.status))return res.sendStatus(204);
+  const receivedAt=time(),received={...job,receipt:delivery,callbackInfo:{event,at:receivedAt}};
+  if(event!=='run.completed'){
+   if(!['run.failed','run.interrupted','run.cancelled'].includes(event))throw problem(422,'ASSISTANT_EVENT','无法识别工作区回执。');
+   save({...received,status:'failed',code:'WORKSPACE_'+event.slice(4).toUpperCase(),replyStats:runStatistics(reply,job.createdAt,receivedAt)});
+   return res.sendStatus(204);
+  }
+  const result=assistantReply(reply.text??reply.result,effects[job.mode]);
+  if(!result){save({...received,status:'failed',code:'WORKSPACE_REPLY_INVALID'});return res.sendStatus(204);}
+  acceptResult({...received,replyStats:runStatistics(reply,job.createdAt,receivedAt)},result);
+  res.sendStatus(204);
+ });
+ return {register,callback,status};
+}

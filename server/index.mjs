@@ -1,10 +1,32 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { createLiteAppServer } from '@praetor/lite-app-server';
+import { companionOperations, createLiteAppServer, registerSpaFallback } from '@praetor/lite-app-server';
 import { createBusinessRouter } from './business.mjs';
+import { assistantConfig, companionHandlers } from './companion/operations.mjs';
+import {assistantCallbackPath,createWorkbookAssistant} from './workbook-assistant.mjs';
+import {executeAssistantPlan} from './workbook-assistant-plan.mjs';
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
-const {app,listen,dataDir}=createLiteAppServer({port:3000,apiPort:4319,distDir:path.join(__dirname,'..','dist'),dataDir:process.env.PRAETOR_APP_DATA_DIR,uploadsDir:process.env.PRAETOR_APP_UPLOADS_DIR||path.resolve('validation-uploads')});
-app.use(express.json({limit:'20mb'}));
-app.use('/api',createBusinessRouter({dataDir,accessMode:'shared'}));
-listen();
+const distDir=path.join(__dirname,'..','dist');
+const {app,dataDir,isProd,resolvedPort}=createLiteAppServer({port:3000,apiPort:4319,distDir,dataDir:process.env.PRAETOR_APP_DATA_DIR,uploadsDir:process.env.PRAETOR_APP_UPLOADS_DIR||path.resolve('validation-uploads')});
+const workbookAssistant=createWorkbookAssistant({dataDir,runPlan:executeAssistantPlan});
+// The SDK installs a JSON parser in its Express app. Verify signed callbacks
+// before entering that app so the signature is computed over the original bytes.
+const httpApp=express();
+httpApp.post(assistantCallbackPath,express.raw({type:'application/json',limit:'128kb'}),workbookAssistant.callback);
+// --- Companion assistant (installed by install-companion.sh, #4278) ----
+// Which assistant the page opens: COMPANION_APP_ID, injected by the
+// platform once the assistant is published (absent until then).
+app.get('/api/assistant', (_req, res) => res.json(assistantConfig()));
+// One handler per declared backend operation, in server/companion/operations.mjs.
+// Pass your services in: companionHandlers({ orders, users }).
+app.use(companionOperations(companionHandlers()));
+
+// The business router has a terminal /api 404; register assistant routes first.
+app.use('/api',createBusinessRouter({dataDir,accessMode:'shared',workbookAssistant}));
+
+if(isProd)registerSpaFallback(app,distDir);
+httpApp.use(app);
+httpApp.listen(resolvedPort,'0.0.0.0',()=>{
+ console.log(`[express] api listening on http://0.0.0.0:${resolvedPort}${isProd?' (production, serving '+distDir+')':''}`);
+});

@@ -1,3 +1,4 @@
+import {recordApiResponse} from './lib/assistant-diagnostics.mjs';
 import {createInflightRequests} from './lib/inflight-requests.mjs';
 import {useCallback,useEffect,useState,useRef} from 'react';
 import {InputData} from './InputData';
@@ -12,11 +13,17 @@ export default function App(){
  const api=useCallback((path:string,body?:object)=>{
   const load=async()=>{
   const response=await fetch(appPath('/api'+path),body?{method:'POST',headers:{'Content-Type':'application/json','X-APS-Request':'workbench'},body:JSON.stringify({reason,...body})}:{cache:'no-store'});
-  const result=await response.json();
+  const serverDurationMs=response.headers.has('x-aps-elapsed-ms')?Number(response.headers.get('x-aps-elapsed-ms')):undefined;
+  let result:any;try{result=await response.json();}catch{
+   const unavailable=[502,503,504].includes(response.status);
+   throw Object.assign(Error(unavailable?'应用服务暂未就绪。可刷新对话查看已提交请求的状态。':'接口未返回有效JSON'),
+    {code:unavailable?'APP_SERVICE_UNAVAILABLE':'INVALID_JSON_RESPONSE',status:response.status,traceId:response.headers.get('x-aps-request-id')||response.headers.get('x-request-id'),serverDurationMs});
+  }
+  const responseTrace=response.headers.get('x-aps-request-id')||response.headers.get('x-request-id')||result?.traceId;
   if(!response.ok){const labels:Record<string,string>={INPUT_CHANGED:'数据版本已变化，请刷新后重新检查。',READINESS_CHANGED:'本次范围或参数已变化，请重新检查。',run_capacity:'已有两个计算正在运行，请等待结束后再创建运行。',forbidden:'当前角色没有此操作权限。',csrf:'请求校验失败，请刷新页面后重试。',reason_required:'操作原因未记录，请刷新页面后重试。'};
    const text=result.blockers?.length?result.blockers.map((b:any)=>b.code+'：'+b.message).join('；'):result.issues?.length?result.issues.map((i:any)=>`${i.sheet||i.file||'输入'} 第${i.row||0}行 ${i.field||''}：${i.message}`).join('；'):labels[result.error]||result.message||result.error||`HTTP ${response.status}`;
-   throw Object.assign(new Error(text+(result.traceId?'；追踪号 '+result.traceId:'')),{detail:result,status:response.status});
-  }return result;
+   throw Object.assign(new Error(text+(result.traceId?'；追踪号 '+result.traceId:'')),{detail:result,status:response.status,traceId:responseTrace,serverDurationMs});
+  }return recordApiResponse(result,{httpStatus:response.status,traceId:responseTrace,serverDurationMs});
   };
   if(body){requests.invalidate();return load();}
   return requests.read(path,load);

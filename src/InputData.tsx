@@ -14,6 +14,7 @@ import type {PreviewMemory} from './WorkbookPreview';
 import {WorkbookImportCards} from './WorkbookImportCards';
 import {WorkbookRunView} from './WorkbookRunView';
 import {WorkbookResultSummary} from './WorkbookResultSummary';
+import {WorkbookChangeHistory} from './WorkbookChangeHistory';
 import {QueryReports} from './QueryReports';
 import {readWorkbenchContext,workbookView} from './lib/workbook-view.mjs';
 import {ParameterPanel} from './ParameterPanel';
@@ -23,15 +24,20 @@ import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import './InputData.css';
 import './ResultLayout.css';
-import {workbookRunLabel} from './lib/workbook-run-status.mjs';
+import {workbookPlanId,workbookPlanLabel,workbookRunLabel} from './lib/workbook-run-status.mjs';
 import {workbookDate,workbookDay} from './lib/workbook-dates';
 type Api=(path:string,body?:object)=>Promise<any>;
 type Props={api:Api;canWrite:boolean;canExport:boolean;reason:string;navigationHost?:HTMLElement|null};
-type Page='scenario'|'urgent'|'workflow'|'import'|'business'|'parameters'|'mps'|'simulator';
+type Page='scenario'|'urgent'|'workflow'|'import'|'business'|'parameters'|'mps'|'simulator'|'result';
 const issueText=(i:any)=>i.code==='G01'?'缺少产线归属映射，请在“数据导入”中补充完整业务资料；仿真场景可采用演示产线与补充路线。':i.code==='G03'?'缺少投料、工装资源池或在制剩余映射，请在“数据导入”中补充对应业务资料。':i.message;
 const WORKSPACE_DATASET_ID='18477fde-464f-4c26-a343-c107c8ba9202';
+const STARTUP_DATASET_ID='APS-UAT04-HAM-MINUTE-202611-R1';
+const STARTUP_RUN_ID='84cb5bd9-a1fd-47e6-82bf-964d29012a24';
+const workbenchRunPath=(id:string)=>'/workbooks/runs/'+encodeURIComponent(id)+'?view=workbench&current=1';
 export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
  const initial=useRef(readWorkbenchContext()).current;
+ const [datasetId,setDatasetId]=useState(initial.datasetId||STARTUP_DATASET_ID);
+ const manualRun=useRef(false);
  const [solverSelection,setSolverSelection]=useState<SolverSelection>({solver:'basic'}),[solverDetails,setSolverDetails]=useState<any>(),[copiedDemandIds,setCopiedDemandIds]=useState<string[]|undefined>(Array.isArray(initial.selectedDemandIds)?initial.selectedDemandIds:undefined),[copiedCurrentMinute,setCopiedCurrentMinute]=useState<number|undefined>();
  const [sets,setSets]=useState<any[]>([]),[schema,setSchema]=useState<any>(),[detail,setDetail]=useState<any>(),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[issues,setIssues]=useState<any[]>([]),[runs,setRuns]=useState<any[]>([]),[run,setRun]=useState<any>(),[start,setStart]=useState<number>(initial.start??1),[windowDays,setWindowDays]=useState<number>(initial.windowDays??14),[current,setCurrent]=useState<number>(initial.current??1),[demandId,setDemandId]=useState<string>(initial.demandId||''),[drafts,setDrafts]=useState<any[]>([]),[draftEdit,setDraftEdit]=useState<any>(),[stage,setStage]=useState(initial.stage||'A1'),[parameterScope,setParameterScope]=useState(initial.parameterScope||'dataset'),[parameterDay,setParameterDay]=useState(initial.start??1);
  const [page,setPage]=useState<Page>('workflow'),[ready,setReady]=useState<any>(),[importBusy,setImportBusy]=useState(false),[parameterBusy,setParameterBusy]=useState(false),[historyDetail,setHistoryDetail]=useState<any>(),[parameterLocator,setParameterLocator]=useState<{record:string;sequence:number}>(),[maintenance,setMaintenance]=useState<MaintenanceTarget>(),[businessOpened,setBusinessOpened]=useState(false),[parametersOpened,setParametersOpened]=useState(false);
@@ -43,7 +49,7 @@ export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
  async function finishNavigation(save:boolean){try{for(const g of [urgentGuard,parameterUrgentGuard,scenarioGuard])if(g?.dirty){if(save)await g.save();else g.discard();}if(pendingPage)setPage(pendingPage);setPendingPage(undefined);}catch(e:any){setMessage(e.message);}}
  const [simulatorRunId,setSimulatorRunId]=useState(''),[simulatorSource,setSimulatorSource]=useState<any>();
  useEffect(()=>{if(page==='business')setBusinessOpened(true);if(page==='parameters')setParametersOpened(true);},[page,stage]);
- const loadGeneration=useRef(0),datasetId=WORKSPACE_DATASET_ID,restoredRun=useRef(false),returnPage=useRef<Page>('business');
+ const loadGeneration=useRef(0),restoredRun=useRef(false),returnPage=useRef<Page>('business');
  const cardMemory=useRef<Record<string,any>>({}),previewMemory=useRef<Record<string,PreviewMemory>>({}),parameterMemory=useRef(new Map<string,any>()),maintenanceMemory=useRef(new Map<string,any>());
  const selection={currentDay:current,startDay:start,endDay:start+windowDays,...(copiedCurrentMinute!==undefined?{currentMinute:copiedCurrentMinute}:{}),...(copiedDemandIds?{demandIds:copiedDemandIds}:demandId?{demandIds:[demandId]}:{})};
  const checkKey=JSON.stringify({datasetId,version:detail?.version,parameterRevision:detail?.parameterRevision||0,parameterScope,selection,solverSelection}),writable=canWrite&&!busy&&!parameterBusy&&!importBusy;
@@ -66,13 +72,35 @@ export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
   setRun(created);setStage('A4');setSteps(v=>({...v,3:true}));setMessage('已开始排程，第三步将显示计算进度和结果。');await load();
  }
  useEffect(()=>{setReady(undefined);},[checkKey]);
- useEffect(()=>{try{sessionStorage.setItem('aps-workbench-context:r2',JSON.stringify({datasetId,stage,start,windowDays,current,demandId,selectedDemandIds:copiedDemandIds,parameterScope,runId:run?.id}));}catch{}},[stage,start,windowDays,current,demandId,copiedDemandIds,parameterScope,run?.id]);
- async function load(){const generation=++loadGeneration.current,list=(await api('/workbooks/datasets')).filter((d:any)=>d.id===datasetId);if(generation!==loadGeneration.current)return;setSets(list);if(!list.length){setDetail(undefined);setRuns([]);return;}
-  await Promise.all([api('/workbooks/datasets/'+datasetId).then(d=>{if(generation===loadGeneration.current)setDetail(d);}),api('/workbooks/datasets/'+datasetId+'/drafts').then(ds=>{if(generation===loadGeneration.current)setDrafts(ds);}),api('/workbooks/runs?summary=1&datasetId='+encodeURIComponent(datasetId)).then(rs=>{if(generation===loadGeneration.current)setRuns(rs);})]);
+ useEffect(()=>{try{sessionStorage.setItem('aps-workbench-context:r2',JSON.stringify({datasetId,stage,start,windowDays,current,demandId,selectedDemandIds:copiedDemandIds,parameterScope,runId:workbookPlanId(run)||undefined}));}catch{}},[datasetId,stage,start,windowDays,current,demandId,copiedDemandIds,parameterScope,run?.id]);
+ async function load(){
+  const generation=++loadGeneration.current;
+  const available=await api('/workbooks/datasets');
   if(generation!==loadGeneration.current)return;
-  if(initial.runId&&!restoredRun.current){restoredRun.current=true;try{const r=await api('/workbooks/runs/'+initial.runId);if(generation===loadGeneration.current&&r.datasetId===datasetId)setRun(r);}catch{setMessage('冻结运行无法恢复，请在排程结果中重新选择。');}}
+  const list=available.filter((d:any)=>d.id===datasetId);
+  setSets(list);
+  if(!list.length){
+   setDetail(undefined);setRuns([]);
+   const fallback=available.find((d:any)=>d.id===WORKSPACE_DATASET_ID)||available[0];
+   if(fallback&&fallback.id!==datasetId)setDatasetId(fallback.id);
+   return;
+  }
+  await Promise.all([api('/workbooks/datasets/'+datasetId).then(d=>{if(generation===loadGeneration.current)setDetail(d);}),
+   api('/workbooks/datasets/'+datasetId+'/drafts').then(ds=>{if(generation===loadGeneration.current)setDrafts(ds);}),
+   api('/workbooks/runs?summary=1&datasetId='+datasetId).then(rs=>{if(generation===loadGeneration.current)setRuns(rs);})]);
+  if(generation!==loadGeneration.current||restoredRun.current||manualRun.current)return;
+  const runId=initial.datasetId===datasetId&&initial.runId|| (datasetId===STARTUP_DATASET_ID?STARTUP_RUN_ID:undefined);
+  if(!runId)return;
+  restoredRun.current=true;
+  try{
+   const saved=await api(workbenchRunPath(runId));
+   if(generation===loadGeneration.current&&!manualRun.current&&saved.datasetId===datasetId&&saved.result){
+    workbookView(saved);setRun(saved);setPage('result');setStage('A5');
+   }
+  }catch{if(generation===loadGeneration.current)setMessage('冻结运行无法恢复，请在排程结果中重新选择。');}
  }
- useEffect(()=>{api('/workbooks/schema').then(setSchema).catch(e=>setMessage(e.message));load().catch(e=>setMessage(e.message));},[]);
+ useEffect(()=>{api('/workbooks/schema').then(setSchema).catch(e=>setMessage(e.message));},[]);
+ useEffect(()=>{load().catch(e=>setMessage(e.message));},[datasetId]);
  useEffect(()=>{if(!run||!['queued','running','cancelling'].includes(run.status))return;let live=true;const timer=window.setTimeout(()=>api('/workbooks/runs/'+run.id).then(r=>{if(live)setRun(r);}).catch(e=>{if(live)setMessage(e.message);}),1000);return()=>{live=false;window.clearTimeout(timer);};},[run]);
  async function perform(fn:()=>Promise<void>){setBusy(true);setMessage('');try{await fn();}catch(e:any){setIssues(e.detail?.issues||[]);setMessage(e.message);}finally{setBusy(false);}}
  async function recheck(){setReady(undefined);setIssues([]);const r=await api('/workbooks/datasets/'+datasetId+'/readiness',{version:detail.version,expectedParameterRevision:detail.parameterRevision||0,parameterScope,selection,...solverSelection});setSolverDetails(r.solver);setReady({...r,key:checkKey});return r;}
@@ -81,11 +109,24 @@ export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
  function locate(i:any){i={...i,message:issueText(i)};if(['G01','G03'].includes(i.code)){navigate('import');setMessage(i.message);return;}if(i.sheet==='配置参数'){setPage('parameters');setParameterLocator({record:i.record||'',sequence:Date.now()});setMessage(i.message);return;}if(!schema?.tables[i.sheet]){setMessage(i.message+'；请更正原Excel后重传。');return;}manage({table:i.sheet,key:i.record||undefined,row:i.row||undefined,field:i.field});setMessage(i.message);}
  function previewMaintenance(target:any){if(target.entryId!=='existing-workbook-process-route'||target.table!=='工艺路线'||target.datasetId!==datasetId){setMessage('维护入口或数据集未核实，请更正原Excel后重传。');return;}manage({table:target.table,exactField:target.exactKeyFilter?.field,exactValue:target.exactKeyFilter?.value},'import');}
  async function download(url:string,filename:string){const a=document.createElement('a');a.href=appPath('/api'+url);a.download=filename;document.body.appendChild(a);a.click();a.remove();}
- const runPicker=<label className="workbook-run-picker"><select aria-label="重开冻结运行" title="选择已保存的排程运行" value={run?.id||''} onChange={e=>{if(navigationDirty){setMessage('请先保存或放弃当前编辑，再切换冻结运行');return;}if(e.target.value)perform(async()=>{setRun(await api('/workbooks/runs/'+e.target.value));if(page!=='urgent'&&page!=='scenario')setPage('workflow');setStage('A5');setSteps(v=>({...v,3:true}));});}}><option value="">选择运行</option>{runs.map(r=><option key={r.id} value={r.id}>v{r.version} · {r.createdAt} · {workbookRunLabel(r.status)}</option>)}</select></label>;
- const navigation=<div className="workbook-page-toolbar"><nav className="workbook-feature-nav" aria-label="工作台功能页面">{([['import','数据导入'],['workflow','排程流程'],['urgent','插单'],['scenario','多方案试算比较'],['business','业务数据查询与维护'],['parameters','配置参数查询与维护'],['mps','生产主计划'],['simulator','每日数据模拟器']] as const).map(([id,label])=><button key={id} disabled={id!=='import'&&id!=='workflow'&&id!=='urgent'&&id!=='scenario'&&id!=='simulator'&&!detail} aria-current={page===id?'page':undefined} onClick={()=>navigate(id)}>{label}</button>)}</nav>{(page==='workflow'||page==='urgent'||page==='scenario')&&detail&&runPicker}</div>;
+ const planId=workbookPlanId(run);
+ const receiveResultRun=(r:any)=>{
+  setRun(r);
+  if(r.assistantAppliedAt)setRuns(rs=>[r,...rs.filter(old=>workbookPlanId(old)!==workbookPlanId(r))]);
+  void load().catch(error=>setMessage(error.message));
+ };
+ const runPicker=<label className="workbook-run-picker"><select aria-label="重开冻结运行" title="选择已保存的排程版本" value={planId} onChange={e=>{
+  if(navigationDirty){setMessage('请先保存或放弃当前编辑，再切换冻结运行');return;}
+  const id=e.target.value;if(!id)return;
+  manualRun.current=true;
+  void perform(async()=>{setRun(await api(workbenchRunPath(id)));if(page!=='urgent'&&page!=='scenario')setPage('result');setStage('A5');setSteps(v=>({...v,3:true}));});
+ }}><option value="">选择运行</option>{runs.map(r=><option key={workbookPlanId(r)} value={workbookPlanId(r)}>{workbookPlanLabel(r)} · {r.assistantPlanCreatedAt??r.createdAt} · {workbookRunLabel(r.status)}</option>)}</select></label>;
+ const navigation=<div className="workbook-page-toolbar"><nav className="workbook-feature-nav" aria-label="工作台功能页面">{([['import','数据导入'],['workflow','排程流程'],['urgent','插单'],['scenario','多方案试算比较'],['business','业务数据查询与维护'],['parameters','配置参数查询与维护'],['mps','生产主计划'],['result','排程结果'],['simulator','每日数据模拟器']] as const).map(([id,label])=><button key={id} disabled={id!=='import'&&id!=='workflow'&&id!=='urgent'&&id!=='scenario'&&id!=='simulator'&&(id==='result'?!run:!detail)} aria-current={page===id?'page':undefined} onClick={()=>navigate(id)}>{label}</button>)}</nav>{(page==='workflow'||page==='urgent'||page==='scenario'||page==='result')&&detail&&runPicker}{(page==='result'||page==='workflow')&&run?.result&&<WorkbookChangeHistory key={planId} runId={run.id} label={workbookPlanLabel(run)} api={api}/>}</div>;
+ const renderResult=()=>run?<WorkbookResult run={run} runs={runs} onCopy={()=>{const c=run.solverConditions?.request;setSolverSelection(c?{solver:c.requested,...(c.maxSeconds!==undefined?{solverMaxSeconds:c.maxSeconds}:{})}:{solver:'basic'});setCopiedDemandIds(run.selection.demandIds);setCopiedCurrentMinute(run.selection.currentMinute);setStart(run.selection.startDay);setCurrent(run.selection.currentDay);setWindowDays(run.selection.endDay-run.selection.startDay);setDemandId(run.selection.demandIds?.length===1?run.selection.demandIds[0]:'');setReady(undefined);setRun(undefined);setStage('A3');clearTaskConfirmation();setSteps({1:true,2:true,3:true});setPage('workflow');setMessage('已复制为新试算；采用当前业务版本，须重新检查依赖、参数与求解条件。');}} canWrite={writable} canExport={canExport} api={api} perform={perform} onRun={receiveResultRun} onLocate={locate} onDraft={(s:any)=>perform(async()=>{await api('/workbooks/datasets/'+datasetId+'/draft',{expectedVersion:detail.version,sourceRun:run.id,suggestionId:s.id,currentDay:current});await load();setPage('business');setMessage('已复制为模拟补单草稿，尚未纳入试算。');})} onExport={()=>download('/workbooks/runs/'+run.id+'/export','冻结排程结果.csv')}/>:<p>尚无排程结果。完成前两步后，进度和结果会显示在这里；也可以在抬头选择已保存的运行。</p>;
  return <section className="input-workspace" aria-label="排程工作台" data-page={page}>
   {navigationHost?createPortal(navigation,navigationHost):navigation}
-  <DailyWorkspace api={api} datasetId={datasetId} canWrite={writable} run={run} onRun={setRun} onRefresh={async()=>{setReady(undefined);await load();}} onModule={navigate} onDate={day=>{setCurrent(day);setStart(day);setCopiedDemandIds(undefined);setCopiedCurrentMinute(undefined);setDemandId('');setReady(undefined);clearTaskConfirmation();}}/>
+  {datasetId!==STARTUP_DATASET_ID&&<DailyWorkspace api={api} datasetId={datasetId} canWrite={writable} run={run} onRun={setRun} onRefresh={async()=>{setReady(undefined);await load();}} onModule={navigate} onDate={day=>{setCurrent(day);setStart(day);setCopiedDemandIds(undefined);setCopiedCurrentMinute(undefined);setDemandId('');setReady(undefined);clearTaskConfirmation();}}/>}
+  {page==='result'&&renderResult()}
   {pendingPage&&<div className="urgent-backdrop"><section className="urgent-dialog" role="dialog" aria-modal="true" aria-label="未提交编辑"><h3>当前编辑尚未保存</h3><p>保存或明确放弃后再切换；已接纳批次、保存的情景与历史结果保留。</p><button disabled={busy} onClick={()=>perform(()=>finishNavigation(true))}>保存编辑后切换</button><button disabled={busy} onClick={()=>perform(()=>finishNavigation(false))}>放弃本次编辑后切换</button><button onClick={()=>setPendingPage(undefined)}>继续编辑</button></section></div>}
   {page==='mps'&&detail&&<MpsReport key={detail.version+':'+(run?.id||'input')} api={api} context={{datasetId,version:detail.version,...(run?{runId:run.id}:{})}} canExport={canExport} onClose={()=>setPage('workflow')}/>}
   {(busy||message)&&<p role="status" aria-live="polite">{busy?'正在处理…':message}</p>}
@@ -127,7 +168,7 @@ export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
   </div>:<p>导入需求后，在这里选择日期范围和排程策略。</p>}
    </UrgentFlowStep>
    <UrgentFlowStep number={3} title="排程结果" open={steps[3]} onToggle={()=>setSteps(v=>({...v,3:!v[3]}))}>
-    {run?<WorkbookResult run={run} runs={runs} onCopy={()=>{const c=run.solverConditions?.request;setSolverSelection(c?{solver:c.requested,...(c.maxSeconds!==undefined?{solverMaxSeconds:c.maxSeconds}:{})}:{solver:'basic'});setCopiedDemandIds(run.selection.demandIds);setCopiedCurrentMinute(run.selection.currentMinute);setStart(run.selection.startDay);setCurrent(run.selection.currentDay);setWindowDays(run.selection.endDay-run.selection.startDay);setDemandId(run.selection.demandIds?.length===1?run.selection.demandIds[0]:'');setReady(undefined);setRun(undefined);setStage('A3');clearTaskConfirmation();setSteps({1:true,2:true,3:true});setPage('workflow');setMessage('已复制为新试算；采用当前业务版本，须重新检查依赖、参数与求解条件。');}} canWrite={writable} canExport={canExport} api={api} perform={perform} onRun={(r:any)=>{setRun(r);void load().catch(e=>setMessage(e.message));}} onLocate={locate} onDraft={(s:any)=>perform(async()=>{await api('/workbooks/datasets/'+datasetId+'/draft',{expectedVersion:detail.version,sourceRun:run.id,suggestionId:s.id,currentDay:current});await load();setPage('business');setMessage('已复制为模拟补单草稿，尚未纳入试算。');})} onExport={()=>download('/workbooks/runs/'+run.id+'/export','冻结排程结果.csv')}/>:<p>尚无排程结果。完成前两步后，进度和结果会显示在这里；也可以在抬头选择已保存的运行。</p>}
+    {renderResult()}
    </UrgentFlowStep>
   </div>}
   {detail&&page==='business'&&drafts.length>0&&<details><summary>模拟补单草稿（{drafts.length}）</summary><WorkbookDrafts drafts={drafts} draftEdit={draftEdit} canWrite={writable} datasetId={datasetId} version={detail.version} currentDay={current} api={api} perform={perform} onEdit={setDraftEdit} onSaved={load}/></details>}

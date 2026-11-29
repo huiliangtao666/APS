@@ -1,7 +1,7 @@
 import {EquipmentSchedule} from './EquipmentSchedule';
 import {workbookView} from './lib/workbook-view.mjs';
-export function WorkbookRunView({run,api,canExport=false,canWrite=false,onDraft,onRun,initialView='E1'}:{run:any;api:(p:string,b?:object)=>Promise<any>;canExport?:boolean;canWrite?:boolean;onDraft?:(suggestion:any)=>void;onRun?:(run:any)=>void;initialView?:string}){
+export function WorkbookRunView({run,api,canExport=false,canWrite=false,onDraft,onRun,initialView='E2'}:{run:any;api:(p:string,b?:object)=>Promise<any>;canExport?:boolean;canWrite?:boolean;onDraft?:(suggestion:any)=>void;onRun?:(run:any)=>void;initialView?:string}){
  try{workbookView(run);}catch(e){return <p role="alert">{String(e)}</p>;}
  if(!run.result)return <p>尚无计算结果；{run.failure||run.status}</p>;
- return <EquipmentSchedule key={run.id+run.resultHash} initialView={run.provenance?.purpose==='capacity-bottleneck'&&initialView==='E1'?'E7':initialView} run={run} api={api} canExport={canExport} canWrite={canWrite} onDraft={onDraft} onRun={onRun}/>;
+ return <EquipmentSchedule key={run.assistantSourceRunId||run.id} initialView={run.provenance?.purpose==='capacity-bottleneck'&&initialView==='E1'?'E7':initialView} run={run} api={api} canExport={canExport} canWrite={canWrite} onDraft={onDraft} onRun={onRun}/>;
 }

@@ -1,0 +1,9 @@
+export const ASSISTANT_DIAGNOSTIC_VERSION:string;
+export type DiagnosticEvent=Record<string,any>;
+export type DiagnosticLog={add:(event:DiagnosticEvent)=>void;getSnapshot:()=>DiagnosticEvent[];getContext:()=>Record<string,DiagnosticEvent>;subscribe:(fn:()=>void)=>()=>void};
+export function sanitizeDiagnostic(value?:any):DiagnosticEvent;
+export function diagnosticError(error:any):DiagnosticEvent;
+export function recordApiResponse<T>(value:T,metadata:any):T;
+export function apiResponseMetadata(value:any):DiagnosticEvent;
+export function createDiagnosticLog(limit?:number):DiagnosticLog;
+export function traceAnalysisApi(api:(path:string,body?:object)=>Promise<any>,log:DiagnosticLog):(path:string,body?:object)=>Promise<any>;
