@@ -1,13 +1,24 @@
 import {resolvePlatformBasePath} from '@praetor/lite-app-runtime';
 import {useEffect,useState} from 'react';
 import {appPath} from './app-path';
+import {appCenterPath,workspaceRecordId} from './issue-workspace-launch';
 import {praetor} from './praetor-bridge';
 import type {QueryApi} from './QueryReportsTypes';
 
-export const workspaceRecordId=/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+export {workspaceRecordId} from './issue-workspace-launch';
 type Destination={page:'issues';id:string}|{page:'collaboration';id?:string};
 const storageKey=()=>`aps:workspace-return:${appPath('/')}`;
 const inFrame=()=>typeof window!=='undefined'&&window.parent!==window;
+
+function workspacePaths(status?:{workbenchOrigin?:unknown;workbenchPath?:unknown;appCenterPath?:unknown}){
+ const origin=status?.workbenchOrigin;
+ const platform=typeof origin==='string'&&/^https?:\/\/[^/\s@]+$/.test(origin)&&URL.canParse(origin)&&new URL(origin).origin===origin?origin:'';
+ const workbench=status?.workbenchPath,portal=status?.appCenterPath;
+ return {
+  workbench:typeof workbench==='string'&&/^\/(?:[\w-]+\/)*workbench(?:\/[\w-]+)?$/.test(workbench)?platform+workbench:undefined,
+  appCenter:typeof portal==='string'&&appCenterPath.test(portal)?platform+portal:undefined,
+ };
+}
 
 function remember(destination:Destination){
  try{sessionStorage.setItem(storageKey(),JSON.stringify({...destination,expires:Date.now()+15*60_000}));}catch{}
@@ -30,7 +41,7 @@ export function clearWorkspaceReturn(){
 
 export function useWorkspaceBridge(api:QueryApi,enabled=true){
  const embedded=inFrame();
- const [connected,setConnected]=useState<boolean>(),[attempt,setAttempt]=useState(0),[path,setPath]=useState<string>();
+ const [connected,setConnected]=useState<boolean>(),[attempt,setAttempt]=useState(0),[path,setPath]=useState<string>(),[appCenter,setAppCenter]=useState<string>();
  async function probe(){return embedded&&Boolean(await praetor.getViewer({timeoutMs:2500}));}
  useEffect(()=>{
   if(!enabled)return;
@@ -39,16 +50,16 @@ export function useWorkspaceBridge(api:QueryApi,enabled=true){
    setConnected(undefined);
    void probe().then(ready=>{if(live)setConnected(ready);});
   }else{
-   void api('/workbooks/assistant/status').then(status=>{
-    const value=status?.workbenchPath;
-    if(!live||typeof value!=='string'||!/^\/(?:[\w-]+\/)*workbench(?:\/[\w-]+)?$/.test(value))return;
-    const origin=status?.workbenchOrigin;
-    setPath(typeof origin==='string'&&/^https?:\/\/[^/\s@]+$/.test(origin)&&URL.canParse(origin)&&new URL(origin).origin===origin?origin+value:value);
+   void api('/workbooks/assistant/status').then(workspacePaths).then(paths=>{
+    if(!live)return;
+    setPath(paths.workbench);
+    setAppCenter(paths.appCenter);
    }).catch(()=>{});
   }
   return()=>{live=false;};
  },[api,enabled,embedded,attempt]);
  return {embedded,connected,path:path||resolvePlatformBasePath()+'/workbench',retry:()=>setAttempt(value=>value+1),
+  async launchAppCenter(){return appCenter||(await api('/workbooks/assistant/status').then(workspacePaths)).appCenter;},
   async check(){const ready=await probe();setConnected(ready);return ready;}};
 }
 

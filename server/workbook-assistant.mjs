@@ -360,10 +360,12 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const workspaceId=req.query.workspaceId??defaultWorkspace;
    const platformBase=(env.PRAETOR_BASE_PATH||'').replace(/^\/+|\/+$/g,'');
    const workbenchPath=(platformBase?'/'+platformBase:'')+'/workbench'+(workers.has(workspaceId)?'/'+encodeURIComponent(workspaceId):'');
+   const workspace=env.PRAETOR_WORKSPACE_ID||workers.get(defaultWorkspace)?.returnWorkspace;
+   const appCenterPath=workspace?(platformBase?'/'+platformBase:'')+'/app/'+encodeURIComponent(workspace):undefined;
    const platform=URL.canParse(env.PRAETOR_PLATFORM_ORIGIN)?new URL(env.PRAETOR_PLATFORM_ORIGIN):null;
    const workbenchOrigin=platform&&['http:','https:'].includes(platform.protocol)?platform.origin:undefined;
    res.set('Cache-Control','no-store');
-   res.json({...status(workspaceId),workbenchPath,workbenchOrigin,runtime:{mode:mode==='dev'?'dev':'prod',deploymentGeneration,appInstanceId,serverTime},
+   res.json({...status(workspaceId),workbenchPath,appCenterPath,workbenchOrigin,runtime:{mode:mode==='dev'?'dev':'prod',deploymentGeneration,appInstanceId,serverTime},
     defaultWorkspace,workspaces:workspaceIds.map(id=>({id,linked:workers.has(id)})),
     ...(workspaceIds.includes(workspaceId)?{workspace:{id:workspaceId}}:{})});
   });

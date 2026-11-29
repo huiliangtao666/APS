@@ -18,6 +18,7 @@ import {WorkbookChangeHistory} from './WorkbookChangeHistory';
 import {IssueReport} from './IssueReport';
 import {IssueTracker} from './IssueTracker';
 import {clearWorkspaceReturn,readWorkspaceReturn} from './WorkspaceBridge';
+import {readIssueWorkspaceLaunch} from './issue-workspace-launch';
 import {QueryReports} from './QueryReports';
 import {readWorkbenchContext,workbookView} from './lib/workbook-view.mjs';
 import {ParameterPanel} from './ParameterPanel';
@@ -42,14 +43,15 @@ const workbenchRunPath=(id:string)=>'/workbooks/runs/'+encodeURIComponent(id)+'?
 export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
  const initial=useRef(readWorkbenchContext()).current;
  const [workspaceReturn]=useState(readWorkspaceReturn);
+ const [issueLaunch]=useState(readIssueWorkspaceLaunch);
  useEffect(()=>{if(workspaceReturn)clearWorkspaceReturn();},[workspaceReturn]);
  const [datasetId,setDatasetId]=useState(initial.datasetId||STARTUP_DATASET_ID);
  const manualRun=useRef(false);
  const [solverSelection,setSolverSelection]=useState<SolverSelection>({solver:'basic'}),[solverDetails,setSolverDetails]=useState<any>(),[copiedDemandIds,setCopiedDemandIds]=useState<string[]|undefined>(Array.isArray(initial.selectedDemandIds)?initial.selectedDemandIds:undefined),[copiedCurrentMinute,setCopiedCurrentMinute]=useState<number|undefined>();
  const [sets,setSets]=useState<any[]>([]),[schema,setSchema]=useState<any>(),[detail,setDetail]=useState<any>(),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[issues,setIssues]=useState<any[]>([]),[runs,setRuns]=useState<any[]>([]),[run,setRun]=useState<any>(),[start,setStart]=useState<number>(initial.start??1),[windowDays,setWindowDays]=useState<number>(initial.windowDays??14),[current,setCurrent]=useState<number>(initial.current??1),[demandId,setDemandId]=useState<string>(initial.demandId||''),[drafts,setDrafts]=useState<any[]>([]),[draftEdit,setDraftEdit]=useState<any>(),[stage,setStage]=useState(initial.stage||'A1'),[parameterScope,setParameterScope]=useState(initial.parameterScope||'dataset'),[parameterDay,setParameterDay]=useState(initial.start??1);
- const [page,setPage]=useState<Page>(workspaceReturn?.page||'workflow'),[ready,setReady]=useState<any>(),[importBusy,setImportBusy]=useState(false),[parameterBusy,setParameterBusy]=useState(false),[historyDetail,setHistoryDetail]=useState<any>(),[parameterLocator,setParameterLocator]=useState<{record:string;sequence:number}>(),[maintenance,setMaintenance]=useState<MaintenanceTarget>(),[businessOpened,setBusinessOpened]=useState(false),[parametersOpened,setParametersOpened]=useState(false);
+ const [page,setPage]=useState<Page>(issueLaunch?'issues':workspaceReturn?.page||'workflow'),[ready,setReady]=useState<any>(),[importBusy,setImportBusy]=useState(false),[parameterBusy,setParameterBusy]=useState(false),[historyDetail,setHistoryDetail]=useState<any>(),[parameterLocator,setParameterLocator]=useState<{record:string;sequence:number}>(),[maintenance,setMaintenance]=useState<MaintenanceTarget>(),[businessOpened,setBusinessOpened]=useState(false),[parametersOpened,setParametersOpened]=useState(false);
  const [urgentGuard,setUrgentGuard]=useState<UrgentDraftGuard>(),[parameterUrgentGuard,setParameterUrgentGuard]=useState<UrgentDraftGuard>(),[pendingPage,setPendingPage]=useState<Page>();
- const [selectedIssue,setSelectedIssue]=useState(workspaceReturn?.page==='issues'?workspaceReturn.id:undefined);
+ const [selectedIssue,setSelectedIssue]=useState(issueLaunch?.id??(workspaceReturn?.page==='issues'?workspaceReturn.id:undefined));
  const [assistantOpenSignal,setAssistantOpenSignal]=useState(0);
  const beforeAssistantResult=useRef<((run:any)=>void)>();
  const navigationDirty=!!urgentGuard?.dirty||!!parameterUrgentGuard?.dirty;
@@ -136,7 +138,7 @@ export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
   {page==='collaboration'&&<AiCollaboration api={api} run={run} runs={runs} initialBuilder={workspaceReturn?.page==='collaboration'?workspaceReturn:undefined} onOpenAssistant={()=>setAssistantOpenSignal(n=>n+1)} onOpenRun={id=>void perform(async()=>{if(navigationDirty)throw Error('请先保存或放弃当前编辑。');manualRun.current=true;setRun(await api(workbenchRunPath(id)));})}/>}
   {datasetId!==STARTUP_DATASET_ID&&<div hidden={page==='issues'}><DailyWorkspace api={api} datasetId={datasetId} canWrite={writable} run={run} onRun={setRun} onRefresh={async()=>{setReady(undefined);await load();}} onModule={navigate} onDate={day=>{setCurrent(day);setStart(day);setCopiedDemandIds(undefined);setCopiedCurrentMinute(undefined);setDemandId('');setReady(undefined);clearTaskConfirmation();}}/></div>}
   {page==='result'&&renderResult()}
-  {page==='issues'&&<IssueTracker api={api} selected={selectedIssue} onSelect={setSelectedIssue}/>}
+  {page==='issues'&&<IssueTracker api={api} selected={selectedIssue} onSelect={setSelectedIssue} launch={issueLaunch}/>}
   {pendingPage&&<div className="urgent-backdrop"><section className="urgent-dialog" role="dialog" aria-modal="true" aria-label="未提交编辑"><h3>当前编辑尚未保存</h3><p>保存或明确放弃后再切换；已接纳批次、保存的情景与历史结果保留。</p><button disabled={busy} onClick={()=>perform(()=>finishNavigation(true))}>保存编辑后切换</button><button disabled={busy} onClick={()=>perform(()=>finishNavigation(false))}>放弃本次编辑后切换</button><button onClick={()=>setPendingPage(undefined)}>继续编辑</button></section></div>}
   {page==='mps'&&detail&&<MpsReport key={detail.version+':'+(run?.id||'input')} api={api} context={{datasetId,version:detail.version,...(run?{runId:run.id}:{})}} canExport={canExport} onClose={()=>setPage('workflow')}/>}
   {(busy||message)&&<p role="status" aria-live="polite">{busy?'正在处理…':message}</p>}

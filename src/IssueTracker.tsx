@@ -1,13 +1,14 @@
 import {useEffect,useId,useState} from 'react';
 import {appPath} from './app-path';
 import {IssueAssistant} from './IssueAssistant';
+import type {IssueWorkspaceLaunch} from './issue-workspace-launch';
 import {ISSUE_UPDATED,issuePath,issueStatuses,issueTime,updateIssue,type IssueDetail,type IssueStatus,type IssueSummary} from './issue-types';
 import type {QueryApi} from './QueryReportsTypes';
 
 const emptyFilters={q:'',reporter:'',status:'',from:'',to:''};
 type Page={items:IssueSummary[];total:number;nextOffset:number|null};
 
-export function IssueTracker({api,selected,onSelect}:{api:QueryApi;selected?:string;onSelect:(id?:string)=>void}){
+export function IssueTracker({api,selected,onSelect,launch}:{api:QueryApi;selected?:string;onSelect:(id?:string)=>void;launch?:IssueWorkspaceLaunch}){
  const [draft,setDraft]=useState(emptyFilters),[filters,setFilters]=useState(emptyFilters),[offset,setOffset]=useState(0);
  const [page,setPage]=useState<Page>(),[issue,setIssue]=useState<IssueDetail>(),[refresh,setRefresh]=useState(0),[error,setError]=useState('');
  const [loading,setLoading]=useState(true);
@@ -41,7 +42,7 @@ export function IssueTracker({api,selected,onSelect}:{api:QueryApi;selected?:str
   <header className="issue-page-header"><div><button type="button" onClick={()=>onSelect()}>← 返回问题清单</button>
    <h2 id={title}>{issue?.id===selected?issue.number+' · 问题明细':'问题明细'}</h2></div><button type="button" onClick={reload}>刷新</button></header>
   {error&&<p className="issue-error" role="alert">{error}</p>}
-  {issue?.id===selected?<IssueEditor key={issue.id} api={api} issue={issue} onRefresh={reload}/>:loading&&<p role="status">正在读取问题明细…</p>}
+  {issue?.id===selected?<IssueEditor key={issue.id} api={api} issue={issue} onRefresh={reload} launch={launch?.id===selected?launch:undefined}/>:loading&&<p role="status">正在读取问题明细…</p>}
  </section>;
  return <section className="issue-tracker" aria-labelledby={title}>
   <header className="issue-page-header"><h2 id={title}>问题跟踪</h2><button type="button" onClick={reload}>刷新</button></header>
@@ -74,7 +75,7 @@ export function IssueTracker({api,selected,onSelect}:{api:QueryApi;selected?:str
 
 function IssueState({status}:{status:IssueStatus}){return <span className={'issue-state issue-state-'+status}>{issueStatuses[status]}</span>;}
 
-function IssueEditor({api,issue,onRefresh}:{api:QueryApi;issue:IssueDetail;onRefresh:()=>void}){
+function IssueEditor({api,issue,onRefresh,launch}:{api:QueryApi;issue:IssueDetail;onRefresh:()=>void;launch?:IssueWorkspaceLaunch}){
  const [draft,setDraft]=useState<{description:string;verification:string;status:IssueStatus;revision:number}>();
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
  const value=draft??issue,active=issue.assistant.some(turn=>turn.status==='pending'||turn.status==='running');
@@ -124,6 +125,6 @@ function IssueEditor({api,issue,onRefresh}:{api:QueryApi;issue:IssueDetail;onRef
     {issue.history.map((event,index)=><li key={index}><span>{issueTime(event.at)} · {event.actor}</span>
      <p>{event.text}{event.status&&' '+issueStatuses[event.status]}</p></li>)}</ul></details>
   </form>
-  <IssueAssistant api={api} issue={issue} unsaved={unsaved} onRefresh={onRefresh}/>
+  <IssueAssistant api={api} issue={issue} unsaved={unsaved} onRefresh={onRefresh} launch={launch}/>
  </div>;
 }
