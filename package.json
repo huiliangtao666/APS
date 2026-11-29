@@ -16,7 +16,8 @@
     "build:frontend": "tsc --noEmit && vite build",
     "build:server": "esbuild server/index.mjs --bundle --platform=node --format=esm --packages=external --outfile=dist/server.mjs && mkdir -p dist/solver-choice && cp server/solver-choice/*.py dist/solver-choice/",
     "test:hosting": "esbuild src/app-path.ts --bundle --platform=node --format=esm --packages=external --outfile=.qa-app-path.mjs && node --max-old-space-size=192 qa/hosting-paths.mjs",
-    "test:workbench-ui": "esbuild src/workbench-merge.test.tsx --jsx=automatic --bundle --platform=node --packages=external --format=esm --outfile=.qa-workbench-merge.mjs && node --test .qa-workbench-merge.mjs"
+    "test:workbench-ui": "esbuild src/workbench-merge.test.tsx --jsx=automatic --bundle --platform=node --packages=external --format=esm --outfile=.qa-workbench-merge.mjs && node --test .qa-workbench-merge.mjs",
+    "test:collaboration": "node --max-old-space-size=256 --test --test-concurrency=1 qa/collaboration-knowledge.test.mjs qa/collaboration-state.test.mjs qa/collaboration-workflows.test.mjs"
   },
   "dependencies": {
     "@praetor/lite-app-runtime": "file:../../.praetor/sdk/lite-app-runtime.tgz",

@@ -1,3 +1,5 @@
+import {createCollaborationRouter} from './collaboration-routes.mjs';
+import {createCollaborationWorkflows} from './collaboration-workflows.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -24,6 +26,8 @@ app.get('/api/assistant', (_req, res) => res.json(assistantConfig()));
 app.use(companionOperations(companionHandlers()));
 
 // The business router has a terminal /api 404; register assistant routes first.
+app.use('/api/collaboration',createCollaborationRouter());
+app.use('/api/collaboration',createCollaborationWorkflows({dataDir}));
 app.use('/api/issues',createIssueRouter({dataDir}));
 app.use('/api',createBusinessRouter({dataDir,accessMode:'shared',workbookAssistant}));
 

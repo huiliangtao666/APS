@@ -1,3 +1,4 @@
+import {collaborationCommand} from './collaboration-bridge';
 import {useEffect} from 'react';
 import {appPath} from './app-path';
 import {praetor,sendToChat} from './praetor-bridge';
@@ -62,11 +63,13 @@ export function useIssueAssistantBridge(api:QueryApi){
    praetor.onCommand('issueAssistant.begin',begin),
    praetor.onCommand('issueAssistant.result',value=>result(value,(value as {reply:IssueReply}).reply)),
    praetor.onCommand('read_state',value=>{
+    const extension=collaborationCommand(api,'read_state',value);if(extension)return extension;
     const key=(value as {key?:string})?.key||'',prefix='issueAssistant.request/';
     if(!key.startsWith(prefix))throw Error('此状态键不可用。');
     return snapshot(keyBinding(key,prefix));
    }),
    praetor.onCommand('set_field',value=>{
+    const extension=collaborationCommand(api,'set_field',value);if(extension)return extension;
     const input=value as {selector?:string;value?:string};
     if(input?.selector!==resultField||typeof input.value!=='string'||input.value.length>12000)throw Error('结果字段或长度无效。');
     const packet=JSON.parse(input.value);
@@ -77,6 +80,7 @@ export function useIssueAssistantBridge(api:QueryApi){
     return {ok:true,id,requestId};
    }),
    praetor.onCommand('click',async value=>{
+    const extension=collaborationCommand(api,'click',value);if(extension)return extension;
     const action=(value as {actionId?:string})?.actionId||'',start='issueAssistant.begin/',finish='issueAssistant.result/';
     if(action.startsWith(start))return begin(keyBinding(action,start));
     if(!action.startsWith(finish))throw Error('此操作不可用。');
