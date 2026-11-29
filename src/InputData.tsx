@@ -1,3 +1,4 @@
+import {AiCollaboration} from './AiCollaboration';
 import {WorkflowTaskList} from './WorkflowTaskList';
 import {UrgentFlowStep} from './UrgentFlowStep';
 import {workflowSourceKey,workflowContextKey} from './lib/workflow-task-selection.mjs';
@@ -32,7 +33,7 @@ import {workbookRunLabel,workbookPlanId,workbookPlanLabel} from './lib/workbook-
 import {workbookDate,workbookDay} from './lib/workbook-dates';
 type Api=(path:string,body?:object)=>Promise<any>;
 type Props={api:Api;canWrite:boolean;canExport:boolean;reason:string;navigationHost?:HTMLElement|null};
-const pageLabels={import:'数据导入',workflow:'排程流程',urgent:'插单',business:'业务数据查询与维护',parameters:'配置参数查询与维护',mps:'生产主计划',result:'排程结果',issues:'问题跟踪'};
+const pageLabels={import:'数据导入',workflow:'排程流程',urgent:'插单',business:'业务数据查询与维护',parameters:'配置参数查询与维护',mps:'生产主计划',result:'排程结果',issues:'问题跟踪',collaboration:'AI 协作工作台'};
 type Page=keyof typeof pageLabels;
 const issueText=(i:any)=>i.code==='G01'?'缺少产线归属映射，请在“数据导入”中补充完整业务资料。':i.message;
 const workbenchRunPath=(id:string)=>'/workbooks/runs/'+encodeURIComponent(id)+'?view=workbench';
@@ -204,6 +205,7 @@ function DatasetWorkbench({api,canWrite,canExport,reason,navigationHost,datasetI
  const navigation=<div className="workbook-page-toolbar"><nav className="workbook-feature-nav" aria-label="工作台功能页面">{(Object.keys(pageLabels) as Page[]).map(id=><button key={id} disabled={id==='result'?!run:['business','parameters','mps'].includes(id)&&!detail} aria-current={page===id?'page':undefined} onClick={()=>{if(id==='issues'&&page==='issues')setSelectedIssue(undefined);navigate(id);}}>{pageLabels[id]}</button>)}</nav>{(page==='workflow'||page==='urgent'||page==='result')&&detail&&runPicker}{page==='result'&&run?.result&&<WorkbookChangeHistory key={planId} runId={run.id} label={workbookPlanLabel(run)} api={api}/>}</div>;
  return <section className="input-workspace" aria-label="排程工作台" data-page={page}>
   {navigationHost?createPortal(navigation,navigationHost):navigation}
+  {page==='collaboration'&&<AiCollaboration api={api} run={run} runs={runs} onRun={next=>{beforeAssistantResult.current?.(next);receiveResultRun(next);}} onOpenRun={id=>void perform(async()=>{if(navigationDirty)throw Error('请先保存或放弃当前编辑。');manualRun.current=true;setRun(await api(workbenchRunPath(id)));})}/>}
   {pendingPage&&<div className="urgent-backdrop"><section className="urgent-dialog" role="dialog" aria-modal="true" aria-label="未提交编辑"><h3>当前编辑尚未保存</h3><p>保存或明确放弃后再切换；已接纳批次、保存的情景与历史结果保留。</p><button disabled={busy} onClick={()=>perform(()=>finishNavigation(true))}>保存编辑后切换</button><button disabled={busy} onClick={()=>perform(()=>finishNavigation(false))}>放弃本次编辑后切换</button><button onClick={()=>setPendingPage(undefined)}>继续编辑</button></section></div>}
   {page==='mps'&&detail&&<MpsReport key={detail.version+':'+(run?.id||'input')} api={api} context={{datasetId,version:run?.version??detail.version,...(run?{runId:run.id}:{})}} canExport={canExport} onClose={()=>setPage('workflow')}/>}
   {page==='issues'&&<IssueTracker api={api} selected={selectedIssue} onSelect={setSelectedIssue}/>}
@@ -274,9 +276,9 @@ function DatasetWorkbench({api,canWrite,canExport,reason,navigationHost,datasetI
    </UrgentFlowStep>
   </div>}
   {detail&&page==='business'&&drafts.length>0&&<details><summary>模拟补单草稿（{drafts.length}）</summary><WorkbookDrafts drafts={drafts} draftEdit={draftEdit} canWrite={writable} datasetId={datasetId} version={detail.version} currentDay={current} api={api} perform={perform} onEdit={setDraftEdit} onSaved={load}/></details>}
-  <ScheduleAnalysis key={planId} api={api} run={run?.result?run:undefined} planId={planId} pageLabel={pageLabels[page]}
+  {page!=='collaboration'&&<ScheduleAnalysis key={planId} api={api} run={run?.result?run:undefined} planId={planId} pageLabel={pageLabels[page]}
    planLabel={run?.result?workbookPlanLabel(run):undefined} onSelectPlan={()=>navigate(detail?'workflow':'import')}
-   onRun={next=>{beforeAssistantResult.current?.(next);receiveResultRun(next);}}/>
+   onRun={next=>{beforeAssistantResult.current?.(next);receiveResultRun(next);}}/>}
   <IssueReport api={api} context={{page:pageLabels[page],datasetId:detail?.id,...(run?.result?{runId:run.id,planLabel:workbookPlanLabel(run)}:{}),
    businessDate:workbookDate(current,run?.result?.dayZero)}} onView={id=>{setSelectedIssue(id);navigate('issues');}}/>
  </section>;
