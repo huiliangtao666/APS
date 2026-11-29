@@ -203,7 +203,7 @@ export function ScheduleAssistantDiagnostics({identity,pageLabel,planLabel,curre
  </section>;
 }
 type SelectedRun={id:string;datasetId:string;version:number;inputHash:string;resultHash:string};
-export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPlan,onRun}:{api:QueryApi;run?:SelectedRun;planId:string;pageLabel:string;planLabel?:string;onSelectPlan:()=>void;onRun:(run:any)=>void}){
+export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPlan,onRun,openSignal=0}:{api:QueryApi;run?:SelectedRun;planId:string;pageLabel:string;planLabel?:string;onSelectPlan:()=>void;onRun:(run:any)=>void;openSignal?:number}){
  const [opened,setOpened]=useState(false),[minimized,setMinimized]=useState(false);
  const [bounds,setBounds]=useState<WindowBounds>(),[panel,setPanel]=useState<'chat'|'diagnostics'>('chat'),[connection,setConnection]=useState<Connection>();
  const [loadedContext,setLoadedContext]=useState<{path:string;identity?:QueryIdentity;failed?:boolean}>();
@@ -380,6 +380,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
   setOpened(true);
   restoreWindow();
  }
+ useEffect(()=>{if(openSignal>0)showPanel('chat');},[openSignal]);
  function restoreWindow(){
   if(minimized)refreshHistory.current?.();
   setMinimized(false);

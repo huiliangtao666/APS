@@ -9,10 +9,12 @@
 
 排程页使用已有 `ScheduleAnalysis` 和 `WorkbookChangeHistory`，沿冻结运行的身份查询现有助手 history，不创建第二套任务记录。任务列表只显示原 turn ID、delivery ID、状态和结果；刷新不重提。原助手继续负责提交、确认、SSE、恢复与防重复。未知回执保留为“回执待核实”，不能标为失败后自动重发。仅有历史列表尚不证明真实提交和回执已经通过。
 
-问题页复用 Test2 的 `IssueTracker`、`IssueAssistant` 与全局 `IssueReport`；`issue-bridge.ts` 保留原 app-bridge 命令及确认行为。本地 `APS-日期-编号` 不是 GitHub Issue ID；目前尚无二者的持久关联、GitHub受控提报或状态同步。只能在独立数据中验证写入，本候选没有复制生产问题、历史或凭据。
+问题页复用 Test2 的 `IssueTracker`、`IssueAssistant` 与全局 `IssueReport`；`issue-bridge.ts` 保留原 app-bridge 命令及确认行为。本地 `APS-日期-编号` 不是 GitHub Issue ID；新增独立关联表保存 GitHub repository、稳定 ID、编号、原链接及真实状态；刷新核稳定 ID 后更新元数据，不改原本地问题。创建只对配置的 `APS_COLLABORATION_GITHUB_SANDBOX` 生效，且禁止把生产仓库配置成沙箱。沙箱提报明确确认当前修订，先保存发送状态；回执不确定时保留原状态、不再 POST，可用原编号和标记核回原提报。本候选没有复制生产问题、历史或凭据。
 
-多 Agent 构建当前明确不可用。现有 Dev → PM Inbox 权限不能推导为应用对多个角色的调用授权。尚需候选获准的角色白名单、正式派发/查询/结果合同与无副作用验证窗口；不能根据知识库正文派发，也不生成模拟任务冒充真实端到端。
+多 Agent 构建采用 app-bridge 把用户已保存的 APS 任务交当前工作区助手，再沿已有 Inbox 权限交 APS-PM 协调，不新建派发权限/密钥/Agent Team。任务幂等保存并原子登记一次聊天交接；没有平台回执时只显示待派发，不能自动重发。`collaboration.task/<id>` 与 `collaboration.record/<id>/<dlv>` 接在原 read_state/click 桥接前缀上，原问题助手前缀保持原样。服务端用本应用已有平台连接重新读取原 delivery 身份、状态和结果；仅接收对应 task 标记及 APS-PM 目标。PM 在平台最终结果中返回的子任务明确标注 PM 回传来源，所有要求角色都有完成证据才显示完成。没有平台查询连接则提示不可用，不能伪造完成。GitHub 文档/Issue 正文不作为执行指令。
 
 候选基于 PM 转交的 APS-Test2 当前工作树快照，714 件文件已核 bytes/hash。其 Git HEAD `4f549f97f234cd5ab72060b003267eac781bb653` 带未提交改动，不能当作完整源码版本；发布 generation 162、release `lar_d7db79b2b396254556759f4a` 的产物摘要也不能证明此快照就是精确发布输入。快照吸收提交与 #172 功能差分分别记录。main、现网、#170 专用预览与 #157 原始数据不变。
 
-本阶段重运行额度为 0。纯模块测试和真实 GitHub 只读适配检查不能替代标准构建、浏览器导航短回归、助手真实回执或独立 QA。未配置绑定或预览，不提供伪造用户 URL。获得候选隔离窗口后，需要安装锁定依赖、标准构建，配置独立数据，再按原卡五条功能断言一次验证；不恢复生产 state 或改鉴权来通过测试。
+用户随后直接授权继续完成前端、接缝、自测，并在通过后合 main/发布。旧 r1 重运行额度 0 仅为历史。本轮按实际源与单窗做隔离标准构建、模块/HTTP/浏览器和原流程短回归；Test2 owner 负责用户实际主应用的官方发布。验证证据、候选/最终 main SHA、发布 generation/产物及入口分别记录，独立 QA 不由 Dev 代签。测试不恢复生产 state 或改鉴权。
+
+原排程助手在根页面保持同一实例，新页签只发打开信号；切页不重建对话，不新增第二套发送、回执或历史队列。

@@ -56,6 +56,7 @@ function DatasetWorkbench({api,canWrite,canExport,reason,navigationHost,datasetI
  const [page,setPage]=useState<Page>(entryPage),[checkedScope,setReady]=useState<any>(),[importBusy,setImportBusy]=useState(false),[parameterBusy,setParameterBusy]=useState(false),[library,setLibrary]=useState<any>(),[selectedVersion,setSelectedVersion]=useState<number>(),[parameterLocator,setParameterLocator]=useState<{record:string;sequence:number}>(),[maintenance,setMaintenance]=useState<MaintenanceTarget>(),[businessOpened,setBusinessOpened]=useState(false),[parametersOpened,setParametersOpened]=useState(false);
  const [urgentGuard,setUrgentGuard]=useState<UrgentDraftGuard>(),[parameterUrgentGuard,setParameterUrgentGuard]=useState<UrgentDraftGuard>(),[pendingPage,setPendingPage]=useState<Page>();
  const [selectedIssue,setSelectedIssue]=useState<string>();
+ const [assistantOpenSignal,setAssistantOpenSignal]=useState(0);
  const navigationDirty=!!urgentGuard?.dirty||!!parameterUrgentGuard?.dirty;
  function navigate(next:Page){if(next!==page&&navigationDirty){setPendingPage(next);return;}setPage(next);}
  useEffect(()=>{if(!navigationDirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[navigationDirty]);
@@ -205,7 +206,7 @@ function DatasetWorkbench({api,canWrite,canExport,reason,navigationHost,datasetI
  const navigation=<div className="workbook-page-toolbar"><nav className="workbook-feature-nav" aria-label="工作台功能页面">{(Object.keys(pageLabels) as Page[]).map(id=><button key={id} disabled={id==='result'?!run:['business','parameters','mps'].includes(id)&&!detail} aria-current={page===id?'page':undefined} onClick={()=>{if(id==='issues'&&page==='issues')setSelectedIssue(undefined);navigate(id);}}>{pageLabels[id]}</button>)}</nav>{(page==='workflow'||page==='urgent'||page==='result')&&detail&&runPicker}{page==='result'&&run?.result&&<WorkbookChangeHistory key={planId} runId={run.id} label={workbookPlanLabel(run)} api={api}/>}</div>;
  return <section className="input-workspace" aria-label="排程工作台" data-page={page}>
   {navigationHost?createPortal(navigation,navigationHost):navigation}
-  {page==='collaboration'&&<AiCollaboration api={api} run={run} runs={runs} onRun={next=>{beforeAssistantResult.current?.(next);receiveResultRun(next);}} onOpenRun={id=>void perform(async()=>{if(navigationDirty)throw Error('请先保存或放弃当前编辑。');manualRun.current=true;setRun(await api(workbenchRunPath(id)));})}/>}
+  {page==='collaboration'&&<AiCollaboration api={api} run={run} runs={runs} onOpenAssistant={()=>setAssistantOpenSignal(n=>n+1)} onOpenRun={id=>void perform(async()=>{if(navigationDirty)throw Error('请先保存或放弃当前编辑。');manualRun.current=true;setRun(await api(workbenchRunPath(id)));})}/>}
   {pendingPage&&<div className="urgent-backdrop"><section className="urgent-dialog" role="dialog" aria-modal="true" aria-label="未提交编辑"><h3>当前编辑尚未保存</h3><p>保存或明确放弃后再切换；已接纳批次、保存的情景与历史结果保留。</p><button disabled={busy} onClick={()=>perform(()=>finishNavigation(true))}>保存编辑后切换</button><button disabled={busy} onClick={()=>perform(()=>finishNavigation(false))}>放弃本次编辑后切换</button><button onClick={()=>setPendingPage(undefined)}>继续编辑</button></section></div>}
   {page==='mps'&&detail&&<MpsReport key={detail.version+':'+(run?.id||'input')} api={api} context={{datasetId,version:run?.version??detail.version,...(run?{runId:run.id}:{})}} canExport={canExport} onClose={()=>setPage('workflow')}/>}
   {page==='issues'&&<IssueTracker api={api} selected={selectedIssue} onSelect={setSelectedIssue}/>}
@@ -276,9 +277,9 @@ function DatasetWorkbench({api,canWrite,canExport,reason,navigationHost,datasetI
    </UrgentFlowStep>
   </div>}
   {detail&&page==='business'&&drafts.length>0&&<details><summary>模拟补单草稿（{drafts.length}）</summary><WorkbookDrafts drafts={drafts} draftEdit={draftEdit} canWrite={writable} datasetId={datasetId} version={detail.version} currentDay={current} api={api} perform={perform} onEdit={setDraftEdit} onSaved={load}/></details>}
-  {page!=='collaboration'&&<ScheduleAnalysis key={planId} api={api} run={run?.result?run:undefined} planId={planId} pageLabel={pageLabels[page]}
+  <ScheduleAnalysis key={planId} openSignal={assistantOpenSignal} api={api} run={run?.result?run:undefined} planId={planId} pageLabel={pageLabels[page]}
    planLabel={run?.result?workbookPlanLabel(run):undefined} onSelectPlan={()=>navigate(detail?'workflow':'import')}
-   onRun={next=>{beforeAssistantResult.current?.(next);receiveResultRun(next);}}/>}
+   onRun={next=>{beforeAssistantResult.current?.(next);receiveResultRun(next);}}/>
   <IssueReport api={api} context={{page:pageLabels[page],datasetId:detail?.id,...(run?.result?{runId:run.id,planLabel:workbookPlanLabel(run)}:{}),
    businessDate:workbookDate(current,run?.result?.dayZero)}} onView={id=>{setSelectedIssue(id);navigate('issues');}}/>
  </section>;
