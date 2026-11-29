@@ -331,8 +331,12 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   router.get(base+'/status',(req,res)=>{
    const {mode,diagnostics:{deploymentGeneration,appInstanceId,serverTime}}=assistantConfig(env);
    const workspaceId=req.query.workspaceId??defaultWorkspace;
+   const platformBase=(env.PRAETOR_BASE_PATH||'').replace(/^\/+|\/+$/g,'');
+   const workbenchPath=(platformBase?'/'+platformBase:'')+'/workbench'+(workers.has(workspaceId)?'/'+encodeURIComponent(workspaceId):'');
+   const platform=URL.canParse(env.PRAETOR_PLATFORM_ORIGIN)?new URL(env.PRAETOR_PLATFORM_ORIGIN):null;
+   const workbenchOrigin=platform&&['http:','https:'].includes(platform.protocol)?platform.origin:undefined;
    res.set('Cache-Control','no-store');
-   res.json({...status(workspaceId),runtime:{mode:mode==='dev'?'dev':'prod',deploymentGeneration,appInstanceId,serverTime},
+   res.json({...status(workspaceId),workbenchPath,workbenchOrigin,runtime:{mode:mode==='dev'?'dev':'prod',deploymentGeneration,appInstanceId,serverTime},
     defaultWorkspace,workspaces:workspaceIds.map(id=>({id,linked:workers.has(id)})),
     ...(workspaceIds.includes(workspaceId)?{workspace:{id:workspaceId}}:{})});
   });

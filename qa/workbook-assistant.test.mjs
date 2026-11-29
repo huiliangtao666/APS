@@ -140,6 +140,7 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  const configuration=await status.json();
  assert.equal(configuration.runtime.deploymentGeneration,150);
  assert.equal(configuration.runtime.appInstanceId,'lai_fixture');
+ assert.equal(configuration.workbenchPath,'/praetor/workbench/APS-Test2');
  assert.deepEqual(configuration.workspace,{id:'APS-Test2'});
  assert.equal(status.headers.get('cache-control'),'no-store');
  assert.doesNotMatch(JSON.stringify(configuration),/fixture-secret/);

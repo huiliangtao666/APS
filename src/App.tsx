@@ -21,7 +21,7 @@ export default function App(){
     {code:unavailable?'APP_SERVICE_UNAVAILABLE':'INVALID_JSON_RESPONSE',status:response.status,traceId:response.headers.get('x-aps-request-id')||response.headers.get('x-request-id'),serverDurationMs});
   }
   const responseTrace=response.headers.get('x-aps-request-id')||response.headers.get('x-request-id')||result?.traceId;
-  if(!response.ok){const labels:Record<string,string>={INPUT_CHANGED:'数据版本已变化，请刷新后重新检查。',READINESS_CHANGED:'本次范围或参数已变化，请重新检查。',run_capacity:'已有两个计算正在运行，请等待结束后再创建运行。',forbidden:'当前角色没有此操作权限。',csrf:'请求校验失败，请刷新页面后重试。',reason_required:'操作原因未记录，请刷新页面后重试。'};
+  if(!response.ok){const labels:Record<string,string>={INPUT_CHANGED:'数据版本已变化，请刷新后重新检查。',READINESS_CHANGED:'本次范围或参数已变化，请重新检查。',run_capacity:'已有两个计算正在运行，请等待结束后再创建运行。',forbidden:'当前角色没有此操作权限。',csrf:'请求校验失败，请刷新页面后重试。',reason_required:'操作原因未记录，请刷新页面后重试。',praetor_identity:'当前浏览器未取得 APS 登录身份。请登录 Praetor 后从应用入口重新打开。'};
    const text=result.blockers?.length?result.blockers.map((b:any)=>b.code+'：'+b.message).join('；'):result.issues?.length?result.issues.map((i:any)=>`${i.sheet||i.file||'输入'} 第${i.row||0}行 ${i.field||''}：${i.message}`).join('；'):labels[result.error]||result.message||result.error||`HTTP ${response.status}`;
    throw Object.assign(new Error(text+(result.traceId?'；追踪号 '+result.traceId:'')),{detail:result,status:response.status,traceId:responseTrace,serverDurationMs});
   }return recordApiResponse(result,{httpStatus:response.status,traceId:responseTrace,serverDurationMs});

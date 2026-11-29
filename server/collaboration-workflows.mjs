@@ -42,7 +42,11 @@ export function createCollaborationWorkflows({dataDir,env=process.env,authorize,
   if(!issue||!actor.member&&issue.owner!==actor.key)throw collaborationError('ISSUE_NOT_FOUND','未找到此本地问题。',404);
   return issue;
  }
- router.get('/issues/:id/github',handler(req=>{const issue=localIssue(req.params.id,req.collaborationActor);return {link:state.link(req.params.id)||null,localRevision:issue.revision,...github.capabilities()};}));
+ router.get('/issues/:id/github',handler(req=>{
+  const actor=req.collaborationActor,issue=localIssue(req.params.id,actor),capability=github.capabilities();
+  const canEdit=actor.admin||issue.owner===actor.key;
+  return {link:state.link(req.params.id)||null,localRevision:issue.revision,...capability,canEdit,canCreate:canEdit&&capability.canCreate};
+ }));
  router.post('/issues/:id/github',handler(async req=>{
   const actor=req.collaborationActor,issue=localIssue(req.params.id,actor),previous=state.link(issue.id);
   if(!actor.admin&&issue.owner!==actor.key)throw collaborationError('ISSUE_READ_ONLY','仅提报人或管理员可维护关联。',403);

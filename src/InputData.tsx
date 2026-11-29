@@ -17,6 +17,7 @@ import {WorkbookResultSummary} from './WorkbookResultSummary';
 import {WorkbookChangeHistory} from './WorkbookChangeHistory';
 import {IssueReport} from './IssueReport';
 import {IssueTracker} from './IssueTracker';
+import {clearWorkspaceReturn,readWorkspaceReturn} from './WorkspaceBridge';
 import {QueryReports} from './QueryReports';
 import {readWorkbenchContext,workbookView} from './lib/workbook-view.mjs';
 import {ParameterPanel} from './ParameterPanel';
@@ -40,13 +41,15 @@ const STARTUP_RUN_ID='84cb5bd9-a1fd-47e6-82bf-964d29012a24';
 const workbenchRunPath=(id:string)=>'/workbooks/runs/'+encodeURIComponent(id)+'?view=workbench&current=1';
 export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
  const initial=useRef(readWorkbenchContext()).current;
+ const [workspaceReturn]=useState(readWorkspaceReturn);
+ useEffect(()=>{if(workspaceReturn)clearWorkspaceReturn();},[workspaceReturn]);
  const [datasetId,setDatasetId]=useState(initial.datasetId||STARTUP_DATASET_ID);
  const manualRun=useRef(false);
  const [solverSelection,setSolverSelection]=useState<SolverSelection>({solver:'basic'}),[solverDetails,setSolverDetails]=useState<any>(),[copiedDemandIds,setCopiedDemandIds]=useState<string[]|undefined>(Array.isArray(initial.selectedDemandIds)?initial.selectedDemandIds:undefined),[copiedCurrentMinute,setCopiedCurrentMinute]=useState<number|undefined>();
  const [sets,setSets]=useState<any[]>([]),[schema,setSchema]=useState<any>(),[detail,setDetail]=useState<any>(),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[issues,setIssues]=useState<any[]>([]),[runs,setRuns]=useState<any[]>([]),[run,setRun]=useState<any>(),[start,setStart]=useState<number>(initial.start??1),[windowDays,setWindowDays]=useState<number>(initial.windowDays??14),[current,setCurrent]=useState<number>(initial.current??1),[demandId,setDemandId]=useState<string>(initial.demandId||''),[drafts,setDrafts]=useState<any[]>([]),[draftEdit,setDraftEdit]=useState<any>(),[stage,setStage]=useState(initial.stage||'A1'),[parameterScope,setParameterScope]=useState(initial.parameterScope||'dataset'),[parameterDay,setParameterDay]=useState(initial.start??1);
- const [page,setPage]=useState<Page>('workflow'),[ready,setReady]=useState<any>(),[importBusy,setImportBusy]=useState(false),[parameterBusy,setParameterBusy]=useState(false),[historyDetail,setHistoryDetail]=useState<any>(),[parameterLocator,setParameterLocator]=useState<{record:string;sequence:number}>(),[maintenance,setMaintenance]=useState<MaintenanceTarget>(),[businessOpened,setBusinessOpened]=useState(false),[parametersOpened,setParametersOpened]=useState(false);
+ const [page,setPage]=useState<Page>(workspaceReturn?.page||'workflow'),[ready,setReady]=useState<any>(),[importBusy,setImportBusy]=useState(false),[parameterBusy,setParameterBusy]=useState(false),[historyDetail,setHistoryDetail]=useState<any>(),[parameterLocator,setParameterLocator]=useState<{record:string;sequence:number}>(),[maintenance,setMaintenance]=useState<MaintenanceTarget>(),[businessOpened,setBusinessOpened]=useState(false),[parametersOpened,setParametersOpened]=useState(false);
  const [urgentGuard,setUrgentGuard]=useState<UrgentDraftGuard>(),[parameterUrgentGuard,setParameterUrgentGuard]=useState<UrgentDraftGuard>(),[pendingPage,setPendingPage]=useState<Page>();
- const [selectedIssue,setSelectedIssue]=useState<string>();
+ const [selectedIssue,setSelectedIssue]=useState(workspaceReturn?.page==='issues'?workspaceReturn.id:undefined);
  const [assistantOpenSignal,setAssistantOpenSignal]=useState(0);
  const beforeAssistantResult=useRef<((run:any)=>void)>();
  const navigationDirty=!!urgentGuard?.dirty||!!parameterUrgentGuard?.dirty;
@@ -130,7 +133,7 @@ export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
  const renderResult=()=>run?<WorkbookResult run={run} runs={runs} beforeAssistantResult={beforeAssistantResult} onCopy={()=>{const c=run.solverConditions?.request;setSolverSelection(c?{solver:c.requested,...(c.maxSeconds!==undefined?{solverMaxSeconds:c.maxSeconds}:{})}:{solver:'basic'});setCopiedDemandIds(run.selection.demandIds);setCopiedCurrentMinute(run.selection.currentMinute);setStart(run.selection.startDay);setCurrent(run.selection.currentDay);setWindowDays(run.selection.endDay-run.selection.startDay);setDemandId(run.selection.demandIds?.length===1?run.selection.demandIds[0]:'');setReady(undefined);setRun(undefined);setStage('A3');clearTaskConfirmation();setSteps({1:true,2:true,3:true});setPage('workflow');setMessage('已复制为新试算；采用当前业务版本，须重新检查依赖、参数与求解条件。');}} canWrite={writable} canExport={canExport} api={api} perform={perform} onRun={receiveResultRun} onLocate={locate} onDraft={(s:any)=>perform(async()=>{await api('/workbooks/datasets/'+datasetId+'/draft',{expectedVersion:detail.version,sourceRun:run.id,suggestionId:s.id,currentDay:current});await load();setPage('business');setMessage('已复制为模拟补单草稿，尚未纳入试算。');})} onExport={()=>download('/workbooks/runs/'+run.id+'/export','冻结排程结果.csv')}/>:<p>尚无排程结果。完成前两步后，进度和结果会显示在这里；也可以在抬头选择已保存的运行。</p>;
  return <section className="input-workspace" aria-label="排程工作台" data-page={page}>
   {navigationHost?createPortal(navigation,navigationHost):navigation}
-  {page==='collaboration'&&<AiCollaboration api={api} run={run} runs={runs} onOpenAssistant={()=>setAssistantOpenSignal(n=>n+1)} onOpenRun={id=>void perform(async()=>{if(navigationDirty)throw Error('请先保存或放弃当前编辑。');manualRun.current=true;setRun(await api(workbenchRunPath(id)));})}/>}
+  {page==='collaboration'&&<AiCollaboration api={api} run={run} runs={runs} initialBuilder={workspaceReturn?.page==='collaboration'?workspaceReturn:undefined} onOpenAssistant={()=>setAssistantOpenSignal(n=>n+1)} onOpenRun={id=>void perform(async()=>{if(navigationDirty)throw Error('请先保存或放弃当前编辑。');manualRun.current=true;setRun(await api(workbenchRunPath(id)));})}/>}
   {datasetId!==STARTUP_DATASET_ID&&<div hidden={page==='issues'}><DailyWorkspace api={api} datasetId={datasetId} canWrite={writable} run={run} onRun={setRun} onRefresh={async()=>{setReady(undefined);await load();}} onModule={navigate} onDate={day=>{setCurrent(day);setStart(day);setCopiedDemandIds(undefined);setCopiedCurrentMinute(undefined);setDemandId('');setReady(undefined);clearTaskConfirmation();}}/></div>}
   {page==='result'&&renderResult()}
   {page==='issues'&&<IssueTracker api={api} selected={selectedIssue} onSelect={setSelectedIssue}/>}

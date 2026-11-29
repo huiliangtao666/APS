@@ -13,11 +13,13 @@ async function fixture(t,{github,platform}={}){
  const id=randomUUID(),issue={id,number:'APS-SANDBOX',owner:'user',reporter:'isolated',description:'只读复核测试问题',verification:'fixture',revision:1,status:'open'};
  fs.mkdirSync(path.join(dir,'issues',id),{recursive:true});const issuePath=path.join(dir,'issues',id,'record.json');fs.writeFileSync(issuePath,JSON.stringify(issue));
  const original=fs.readFileSync(issuePath,'utf8'),state=createCollaborationState(dir);
- const authorize=(req,_res,next)=>{req.collaborationActor={key:'user',member:true,admin:false};next();};
+ const authorize=(req,_res,next)=>{req.collaborationActor={key:req.get('x-test-user')||'user',member:true,admin:false};next();};
  const app=express();app.use(express.json());app.use(createCollaborationWorkflows({dataDir:dir,state,authorize,github,platform}));
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));fs.rmSync(dir,{recursive:true,force:true});});
- const api=async(url,body)=>{const res=await fetch('http://127.0.0.1:'+server.address().port+url,body?{method:'POST',headers:{'content-type':'application/json','x-aps-request':'workbench'},body:JSON.stringify(body)}:{});return {status:res.status,body:await res.json()};};
+ const api=async(url,body,user='user')=>{const res=await fetch('http://127.0.0.1:'+server.address().port+url,{
+  headers:{'content-type':'application/json','x-aps-request':'workbench','x-test-user':user},...(body?{method:'POST',body:JSON.stringify(body)}:{}),
+ });return {status:res.status,body:await res.json()};};
  return {dir,id,state,api,original,issuePath};
 }
 const remote={repository:'huiliangtao666/APS',id:6675407966,number:172,url:'https://github.com/huiliangtao666/APS/issues/172',title:'AI工作台',state:'open'};
@@ -47,6 +49,12 @@ test('sandbox submit needs reviewed revision, is idempotent, and uncertain recei
  assert.equal((await second.api(at,{action:'submit',confirmed:true,revision:1})).status,409);assert.equal(lost.count(),1);
  assert.equal(createCollaborationState(second.dir).link(second.id).submission,'uncertain');
  assert.equal((await second.api(at,{action:'recover',number:1})).body.submission,'recovered');assert.equal(lost.count(),1);
+});
+test('read-only collaborators can see links without write capabilities',async t=>{
+ const github=githubFixture(),f=await fixture(t,{github}),url='/issues/'+f.id+'/github';
+ const owner=await f.api(url);assert.equal(owner.body.canEdit,true);assert.equal(owner.body.canCreate,true);
+ const viewer=await f.api(url,undefined,'other');assert.equal(viewer.status,200);assert.equal(viewer.body.canEdit,false);assert.equal(viewer.body.canCreate,false);
+ assert.equal((await f.api(url,{action:'submit',confirmed:true,revision:1},'other')).status,403);assert.equal(github.count(),0);
 });
 test('platform lookup, original task correlation and PM-reported child evidence drive persisted status',async t=>{
  let root,reads=0;const platform={available:true,read:async id=>{reads++;assert.equal(id,root.id);return structuredClone(root);}};
