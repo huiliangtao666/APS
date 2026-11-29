@@ -6,6 +6,10 @@ import {issueTime,updateIssue,type IssueDetail,type IssueTurn} from './issue-typ
 import type {QueryApi} from './QueryReportsTypes';
 
 const pendingStatuses=new Set(['pending','running']);
+function confirmsIssueExecution(text:string){
+ return approvesPreviousPlan(text)||
+  /^(?:(?:我\s*)?(?:(?:现(?:在)|已(?:经)?)\s*)?(?:确认|同意|可以|批准)\s*(?:直接|立即)?\s*执行|(?:请\s*)?执行(?:这条|上一条)?(?:处理)?建议|(?:请\s*)?按(?:照)?(?:这条|上一条|刚才的)(?:处理)?(?:建议|方案)\s*执行)\s*[。！!]*$/.test(text.trim());
+}
 const replyLabels={answer:'分析结果',proposal:'处理建议',applied:'执行结果',blocked:'处理受阻'} as const;
 
 export function IssueAssistant({api,issue,unsaved,onRefresh}:{api:QueryApi;issue:IssueDetail;unsaved:boolean;onRefresh:()=>void}){
@@ -25,8 +29,9 @@ export function IssueAssistant({api,issue,unsaved,onRefresh}:{api:QueryApi;issue
   if(active||closed||unsaved||!issue.canEdit||!start())return;
   const entered=text.trim();
   try{
-   const approval=confirmed||approvesPreviousPlan(entered)&&proposal;
-   if(!approval&&approvesPreviousPlan(entered))throw Error('请先取得此问题的可执行建议。');
+   const authorizedByText=confirmsIssueExecution(entered);
+   const approval=confirmed||(authorizedByText?proposal:undefined);
+   if(!approval&&authorizedByText)throw Error('请先取得此问题的可执行建议。');
    await requireIssueBridge();
    const requestId=crypto.randomUUID(),next=await updateIssue(api,issue.id,{action:'request',revision:issue.revision,requestId,
     mode:approval?'execute':'analysis',...(approval?{proposalId:approval.id,text:confirmed?'':entered}:{text:entered||'请分析此问题并提出处理建议。'})});

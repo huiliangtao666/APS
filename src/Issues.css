@@ -61,6 +61,7 @@
 .issue-assistant{min-width:0;background:#f5f9fc;border:1px solid #cbdde7;border-radius:11px;overflow:hidden}
 .issue-assistant>header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:9px 11px;border-bottom:1px solid #dce8ee}
 .issue-assistant>header>div:first-child{display:flex;gap:7px;align-items:center}
+.issue-assistant .aps-ai-agent{display:block;flex:none;width:32px;height:32px;border-radius:9px;background:#dff1f7}
 .issue-assistant h3{font-size:15px}
 .issue-assistant-history{display:grid;gap:9px;max-height:46vh;overflow:auto;padding:9px}
 .issue-ai-turn{display:grid;gap:4px}
