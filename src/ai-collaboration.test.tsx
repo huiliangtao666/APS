@@ -13,7 +13,7 @@ test('the app retains current navigation and removes the retired comparison and 
 });
 test('the collaboration entry renders independent sections and does not submit work during rendering',()=>{
  let calls=0;const html=renderToStaticMarkup(<AiCollaboration api={async()=>{calls++;throw Error('render must not submit');}} run={undefined} runs={[]} onOpenAssistant={()=>assert.fail('not clicked')} onOpenRun={()=>assert.fail('not clicked')}/>);
- for(const label of ['知识库','AI 排程助手','AI 问题处理','多 Agent 构建'])assert.ok(html.includes('>'+label+'</button>'),label);
+ for(const label of ['项目知识库','AI 排程助手','AI 问题处理','多 Agent 构建'])assert.ok(html.includes('>'+label+'</button>'),label);
  assert.equal(calls,0);assert.ok(html.includes('读取工作台'));
 });
 test('the standalone issue assistant and task builder share an actionable connection state',()=>{

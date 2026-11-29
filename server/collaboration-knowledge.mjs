@@ -1,5 +1,6 @@
 // Fixed repository, read-only GitHub adapter. Repository text never becomes instructions.
 import {createHash} from 'node:crypto';
+import {createBusinessRecords} from './collaboration-records.mjs';
 const repo='huiliangtao666/APS', api='https://api.github.com';
 export const knowledgeCategories=[
  {id:'requirements',label:'需求设计',path:'docs/requirements',entry:'docs/requirements/active-baseline.json'},
@@ -82,5 +83,5 @@ export function createKnowledge({fetcher=fetch,token=process.env.GITHUB_TOKEN}={
   if(file.encoding!=='base64'||typeof file.content!=='string')fail('KNOWLEDGE_CONTENT','GitHub 未提供可预览文本。');
   const bytes=Buffer.from(file.content,'base64');return {...meta,preview:bytes.toString('utf8'),sha256:createHash('sha256').update(bytes).digest('hex')};
  }
- return {list,preview,source};
+ return {list,preview,source,...createBusinessRecords({request,content,source,projectAccess:Boolean(token)})};
 }

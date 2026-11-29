@@ -161,16 +161,43 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   return workers.get(workspace);
  };
  const actorMiddleware=praetorActor({env});
- const principal=(req,res,next)=>{
-  if(!configured){const s=status();return res.status(503).json({error:s.code,message:s.message});}
+ const conversationPrincipal=(req,res,next)=>{
+  if(!identity)return res.status(503).json({error:'MANAGED_IDENTITY_REQUIRED',message:'请从已登录的 APS 应用入口查看排程对话。'});
   return authorize?authorize(req,res,next):actorMiddleware(req,res,()=>{
    try{
-    const actor=subjectKey(requireHuman(req)),member=store.member(actor);
+    const person=requireHuman(req),actor=subjectKey(person),member=store.member(actor);
     if(member?.status!=='active')throw problem(403,'ASSISTANT_MEMBER_REQUIRED','当前账号还未加入此应用的 AI 助手成员。');
-    req.apsAssistant={actor,role:member.role};next();
+    req.apsAssistant={actor,role:member.role,name:person.displayName||member.name};next();
    }catch(error){res.status(error.status||403).json({error:error.code||'ASSISTANT_USER_REQUIRED',message:error.code?error.message:'请使用已授权的账号登录。'});}
   });
  };
+ const principal=(req,res,next)=>{
+  if(!configured){const s=status();return res.status(503).json({error:s.code,message:s.message});}
+  return conversationPrincipal(req,res,next);
+ };
+ function conversations(actor){
+  let files;
+  try{files=fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}
+  const {datasets,runs}=workbook.readMetadata();
+  const datasetById=new Map(datasets.map(dataset=>[dataset.id,dataset]));
+  const runById=new Map(runs.map(run=>[run.id,run]));
+  const archive=new Map();
+  for(const name of files){
+   if(!name.endsWith('.json'))continue;
+   const job=read(name.slice(0,-5));
+   if(job?.actor!==actor||!job.identity)continue;
+   const {datasetId,version,runId}=job.identity;
+   const planId=workbookPlanId(runById.get(runId)||{id:runId});
+   const id=job.sessionId||(worker?sessionKey(actor,job.identity,planId):'aps-plan-'+key(actor,datasetId,version,planId));
+   const conversation=archive.get(id)||{id,datasetId,datasetName:datasetById.get(datasetId)?.name||datasetId,
+    version,runId:planId,startedAt:job.createdAt,updatedAt:job.updatedAt||job.createdAt,turns:[]};
+   conversation.turns.push(visible(job));
+   if(job.createdAt<conversation.startedAt)conversation.startedAt=job.createdAt;
+   if((job.updatedAt||job.createdAt)>conversation.updatedAt)conversation.updatedAt=job.updatedAt||job.createdAt;
+   archive.set(id,conversation);
+  }
+  return [...archive.values()].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+ }
  const rights=(user,mode)=>mode==='apply'?user.role==='admin':['plan','apply-plan'].includes(mode)?['admin','planner','supervisor'].includes(user.role):true;
  const api=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(error=>{
   if(res.headersSent)return next(error);
@@ -340,6 +367,18 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
     defaultWorkspace,workspaces:workspaceIds.map(id=>({id,linked:workers.has(id)})),
     ...(workspaceIds.includes(workspaceId)?{workspace:{id:workspaceId}}:{})});
   });
+  router.get(base+'/conversations',conversationPrincipal,api((req,res)=>{
+   const user=req.apsAssistant;
+   const items=conversations(user.actor).map(({turns,...item})=>({...item,count:turns.length,
+    title:[...turns].sort((a,b)=>a.createdAt.localeCompare(b.createdAt))[0]?.text?.slice(0,90)||'排程对话'}));
+   res.set('Cache-Control','private, no-store').json({user:user.name||'当前登录用户',items});
+  }));
+  router.get(base+'/conversations/:id',conversationPrincipal,api((req,res)=>{
+   const item=conversations(req.apsAssistant.actor).find(conversation=>conversation.id===req.params.id);
+   if(!item)throw problem(404,'ASSISTANT_CONVERSATION_NOT_FOUND','当前账号下未找到此对话。');
+   item.turns.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+   res.set('Cache-Control','private, no-store').json(item);
+  }));
   router.get(base+'/history',principal,api(async(req,res)=>{
    const worker=requireConnection(req.query.workspaceId);
    const v=context(JSON.parse(req.query.identity||'null'),req),user=req.apsAssistant;

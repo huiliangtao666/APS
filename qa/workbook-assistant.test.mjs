@@ -162,6 +162,14 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.match(received.callbackInfo.at,/Z$/);
  assert.deepEqual(received.replyStats,{durationMs:75377,elapsedMs:102345,creditsUsed:2.5,model:'vendor/model-synthetic'});
  assert.deepEqual(await history('other'),[]);
+ const archive=await (await request(at+'/conversations',{headers:{'x-test-user':'admin'}})).json();
+ assert.equal(archive.items[0].id,originalSession);
+ assert.equal(archive.items[0].datasetId,d.id);
+ const transcript=await (await request(at+'/conversations/'+originalSession,{headers:{'x-test-user':'admin'}})).json();
+ assert.ok(transcript.turns.some(turn=>turn.id===received.id&&turn.reply));
+ assert.equal((await request(at+'/conversations/'+originalSession,{headers:{'x-test-user':'other'}})).status,404);
+ const otherArchive=await (await request(at+'/conversations',{headers:{'x-test-user':'other'}})).json();
+ assert.deepEqual(otherArchive.items,[]);
  const resources=await submit('consult','为什么这样安排 N1？设备、工装和班组是否满足约束？');
  const evidence=JSON.parse(calls.at(-1).prompt.split('\n').at(-1)).context;
  assert.equal(evidence.independentCheck.status,'pass');

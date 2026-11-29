@@ -1,0 +1,162 @@
+import {useEffect,useState,type ReactNode} from 'react';
+import {CollaborationBuilder} from './CollaborationWorkflows';
+import type {QueryApi} from './QueryReportsTypes';
+
+export type AgentRole={id:string;name:string;summary:string};
+type SourceLink={label:string;url:string};
+type Entry={id:string;title:string;number?:number;meta?:string;status?:string;summary?:string;description?:string;
+ updatedAt?:string;source?:string;roles?:string[];url?:string;links?:SourceLink[];sections?:{title:string;lines:string[]}[]};
+type RecordPage={items:Entry[];note?:string;links?:SourceLink[];limited?:boolean};
+type IssueEntry=Entry&{resolution:string;comments:{id:number;at:string;text:string}[]};
+type Conversation={id:string;datasetId:string;datasetName:string;version:number;title:string;updatedAt:string;count:number};
+type ConversationTurn={id:string;text?:string;createdAt:string;status:string;mode:string;reply?:{summary?:string;findings?:string[];recommendations?:string[]}};
+const records='/collaboration/business';
+const conversations='/workbooks/assistant/conversations';
+const displayTime=(value?:string)=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Singapore',hour12:false}):'';
+const categories=[['requirements','需求'],['code','代码'],['scenarios','验证场景'],['issues','问题'],['development','开发任务']] as const;
+const progress:Record<string,string>={queued:'排队',submitting:'发送中',waiting:'等待处理',running:'处理中',calculating:'计算中',completed:'已完成',failed:'处理失败',cancelled:'已取消',interrupted:'已中断',unconfirmed:'回执待核实'};
+const requestText:Record<string,string>={consult:'排程咨询',plan:'调整计划','direct-plan':'直接试排','apply-plan':'确认调整计划',apply:'确认执行建议',rules:'优化规则'};
+
+function useRecord<T>(api:QueryApi,url:string|undefined){
+ const [attempt,setAttempt]=useState(0);
+ const [result,setResult]=useState<{url:string;data?:T;error?:string}>();
+ useEffect(()=>{
+  if(!url)return;
+  let active=true;
+  api(url).then(data=>{if(active)setResult({url,data});}).catch(error=>{if(active)setResult({url,error:error.message});});
+  return()=>{active=false;};
+ },[api,url,attempt]);
+ const retry=()=>{setResult(undefined);setAttempt(value=>value+1);};
+ return {data:result?.url===url?result?.data:undefined,error:result?.url===url?result?.error:undefined,loading:!!url&&result?.url!==url,retry};
+}
+
+function Status({loading,error,retry}:{loading:boolean;error?:string;retry:()=>void}){
+ if(error)return <p role="alert">{error} <button type="button" onClick={retry}>重试</button></p>;
+ if(loading)return <p role="status">正在读取…</p>;
+ return null;
+}
+
+export function WorkspaceColumns({left,right,label}:{left:ReactNode;right:ReactNode;label:string}){
+ return <section className="ai-columns" aria-label={label}>
+  <aside className="ai-column-list" aria-label={`${label}清单`}>{left}</aside>
+  <article className="ai-column-detail" aria-label={`${label}明细`}>{right}</article>
+ </section>;
+}
+
+function Sources({links=[]}:{links?:SourceLink[]}){
+ return links.length>0&&<ul className="ai-sources">{links.map(link=><li key={link.url+link.label}>
+  <a href={link.url} target="_blank" rel="noreferrer">{link.label} ↗</a>
+ </li>)}</ul>;
+}
+
+function ReadableText({value}:{value:string}){
+ const lines=value.replace(/<!--[\s\S]*?-->/g,'').replace(/```[\s\S]*?```/g,'').split('\n').map(line=>line.trim()).filter(Boolean);
+ return <div className="ai-readable-text">{lines.map((line,index)=>{
+  const text=line.replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/[`*_]/g,'');
+  if(/^#{1,6}\s/.test(text))return <h4 key={index}>{text.replace(/^#+\s+/,'')}</h4>;
+  return <p key={index}>{text.replace(/^[-+]\s+/,'• ')}</p>;
+ })}</div>;
+}
+
+function EntryHeading({entry}:{entry:Entry}){
+ return <header className="ai-record-header"><h2>{entry.title}</h2><p>
+  {entry.meta}{entry.number&&<>#{entry.number} </>}{entry.status&&<> · {entry.status} </>}
+  {entry.updatedAt&&<> · 更新于 {displayTime(entry.updatedAt)}</>}
+  {entry.source&&<> · {entry.source}</>}
+ </p></header>;
+}
+
+function IssuesDetail({api,entry}:{api:QueryApi;entry:Entry}){
+ const detail=useRecord<IssueEntry>(api,records+'/issues/'+encodeURIComponent(entry.id));
+ return <><EntryHeading entry={entry}/><Status {...detail}/>{detail.data&&<>
+  <h3>问题内容</h3>{detail.data.description?<ReadableText value={detail.data.description}/>:<p>原记录未填写问题描述。</p>}
+  <h3>处理情况</h3>
+  {detail.data.resolution&&<ReadableText value={detail.data.resolution}/>}
+  {!detail.data.resolution&&!detail.data.comments.length&&<p>当前状态为{entry.status}。详细处理记录见原问题。</p>}
+  {detail.data.comments.map((comment,index)=><details key={comment.id} open={index===0}><summary>{displayTime(comment.at)} 的处理记录</summary><ReadableText value={comment.text}/></details>)}
+ </>}<Sources links={entry.url?[{label:'打开 Issue Log 原记录',url:entry.url}]:undefined}/></>;
+}
+
+function EntryDetail({entry}:{entry:Entry}){
+ return <><EntryHeading entry={entry}/>{entry.summary&&<p className="ai-entry-lead">{entry.summary}</p>}
+  {entry.roles?.length? <p>相关角色 {entry.roles.join('、')}</p>:null}
+  {entry.description&&(entry.summary?<details><summary>查看任务原说明</summary><ReadableText value={entry.description}/></details>:
+   <><h3>工作内容与进度</h3><ReadableText value={entry.description}/></>)}
+  {entry.sections?.map(section=><section key={section.title}><h3>{section.title}</h3><ul>{section.lines.map(line=><li key={line}>{line}</li>)}</ul></section>)}
+  <Sources links={entry.url?[{label:'打开原记录',url:entry.url}]:entry.links}/>
+ </>;
+}
+
+export function ProjectKnowledge({api}:{api:QueryApi}){
+ const [category,setCategory]=useState<(typeof categories)[number][0]>('requirements'),[selected,setSelected]=useState('');
+ const recordsPage=useRecord<RecordPage>(api,records+'?section='+category);
+ const items=recordsPage.data?.items||[];
+ const entry=items.find(item=>item.id===selected)||items[0];
+ return <WorkspaceColumns label="项目知识库" left={<>
+  <nav className="ai-filter" aria-label="知识分类">{categories.map(([id,label])=><button key={id} type="button" aria-current={category===id?'page':undefined} onClick={()=>{setCategory(id);setSelected('');}}>{label}</button>)}</nav>
+  <Status {...recordsPage}/>
+  <div className="ai-record-list">{items.map(item=><button type="button" key={item.id} aria-pressed={entry?.id===item.id} onClick={()=>setSelected(item.id)}>
+   <strong>{item.number?`#${item.number} `:''}{item.title}</strong>
+   {(item.meta||item.status||item.updatedAt)&&<small>{[item.meta,item.status,displayTime(item.updatedAt)].filter(Boolean).join(' · ')}</small>}
+  </button>)}</div>
+  {recordsPage.data&&!items.length&&<p>此处暂无记录。</p>}
+  {recordsPage.data?.limited&&<p>显示当前批次，完整清单见原入口。</p>}
+  <Sources links={recordsPage.data?.links}/>
+ </>} right={<>
+  {recordsPage.data?.note&&<p className="ai-notice">{recordsPage.data.note}</p>}
+  {entry?(category==='issues'?<IssuesDetail api={api} entry={entry}/>:<EntryDetail entry={entry}/>):
+   <p className="ai-empty">{recordsPage.loading?'正在读取项目知识库…':'选择左侧记录查看业务内容。'}</p>}
+ </>}/>;
+}
+
+export function ConversationDesk({api,controls}:{api:QueryApi;controls:ReactNode}){
+ const [selection,setSelection]=useState('');
+ const listing=useRecord<{user:string;items:Conversation[]}>(api,conversations);
+ const items=listing.data?.items||[];
+ const current=items.find(item=>item.id===selection)||items[0];
+ const detail=useRecord<Conversation&{turns:ConversationTurn[]}>(api,current&&conversations+'/'+encodeURIComponent(current.id));
+ const datasets=new Map<string,Conversation[]>();
+ for(const item of items)datasets.set(item.datasetId,[...(datasets.get(item.datasetId)||[]),item]);
+ function refresh(){listing.retry();detail.retry();}
+ return <WorkspaceColumns label="排程对话" left={<>
+  <header className="ai-list-header"><h2>{listing.data?.user||'排程对话'}</h2><button type="button" onClick={refresh}>刷新</button></header>
+  <Status {...listing}/>{listing.data&&!items.length&&<p>当前账号暂无已保存的排程对话。</p>}
+  {[...datasets.values()].map(group=><section key={group[0].datasetId}>
+   <h3>{group[0].datasetName}</h3><div className="ai-record-list">{group.map(item=><button key={item.id} type="button" aria-pressed={current?.id===item.id} onClick={()=>setSelection(item.id)}>
+    <strong>{item.title}</strong><small>V{item.version} · {item.count} 轮 · {displayTime(item.updatedAt)}</small>
+   </button>)}</div>
+  </section>)}
+ </>} right={<>
+  <div className="ai-conversation-controls">{controls}</div>
+  <Status {...detail}/>
+  {current&&<h2>{current.datasetName} · V{current.version}</h2>}
+  {detail.data?.turns.map(turn=><section className="ai-chat-turn" key={turn.id}>
+   <div className="ai-chat-user"><small>{listing.data?.user||'用户'} · {displayTime(turn.createdAt)}</small><p>{turn.text||requestText[turn.mode]||'排程请求'}</p></div>
+   <div className="ai-chat-reply"><small>AI 排程助手 · {progress[turn.status]||turn.status}</small>
+    {turn.reply?.summary&&<p>{turn.reply.summary}</p>}
+    {turn.reply?.findings?.length?<ul>{turn.reply.findings.map((finding,index)=><li key={index}>{finding}</li>)}</ul>:null}
+    {turn.reply?.recommendations?.length?<ul>{turn.reply.recommendations.map((suggestion,index)=><li key={index}>{suggestion}</li>)}</ul>:null}
+    {!turn.reply&&<p>{progress[turn.status]||'暂无回复'}</p>}
+   </div>
+  </section>)}
+ </>}/>;
+}
+
+export function AgentDesk({api,roles,initialTask}:{api:QueryApi;roles:AgentRole[];initialTask?:{id?:string}}){
+ const [role,setRole]=useState(''),[filter,setFilter]=useState('全部');
+ const current=roles.find(item=>item.id===role)||roles[0];
+ const tasks=useRecord<RecordPage>(api,current&&records+'?section=agents&role='+encodeURIComponent(current.id));
+ const items=tasks.data?.items||[];
+ const visible=filter==='全部'?items:items.filter(item=>filter==='进行中'?['进行中','待复核'].includes(item.status||''):item.status===filter);
+ return <WorkspaceColumns label="项目 Agent" left={<div className="ai-record-list">{roles.map(item=><button type="button" key={item.id} aria-pressed={current?.id===item.id} onClick={()=>{setRole(item.id);setFilter('全部');}}>
+  <strong>{item.name} · {item.id}</strong><small>{item.summary}</small>
+ </button>)}</div>} right={<>
+  {current&&<><h2>{current.name} · {current.id}</h2><p>{current.summary}</p></>}
+  <div className="ai-filter" aria-label="任务状态">{['全部','进行中','已完成','待处理'].map(status=><button key={status} type="button" aria-pressed={status===filter} onClick={()=>setFilter(status)}>{status}</button>)}<button type="button" onClick={tasks.retry}>刷新</button></div>
+  <Status {...tasks}/>{tasks.data?.note&&<p className="ai-notice">{tasks.data.note}</p>}
+  {tasks.data&&!visible.length&&<p>当前条件下没有可核实的工作记录。</p>}
+  {visible.map(item=><details className="ai-task-record" key={item.id}><summary><strong>{item.title}</strong> <span>{item.status}</span></summary><EntryDetail entry={item}/></details>)}
+  <Sources links={tasks.data?.links}/>
+  <details className="ai-task-record" open={initialTask?true:undefined}><summary>提交协作任务与查看回执</summary><CollaborationBuilder api={api} initialTaskId={initialTask?.id}/></details>
+ </>}/>;
+}

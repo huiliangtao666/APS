@@ -64,3 +64,28 @@ test('empty directories, binary and oversized files are explicit; failed upstrea
  const fail=fixture({['/repos/huiliangtao666/APS/contents/qa?ref='+sha]:Response.json({message:'secret upstream detail'},{status:403})});
  await assert.rejects(()=>fail.knowledge.list('scenarios',undefined,sha),e=>e.code==='GITHUB_403'&&!e.message.includes('secret'));
 });
+
+test('business knowledge keeps the issue log, development and role records distinct',async()=>{
+ const endpoint='/repos/huiliangtao666/APS';
+ const folder='docs/issue-log/2026-11-04';
+ const row=(number,title,body='')=>({number,title,body,state:'open',html_url:`https://github.com/huiliangtao666/APS/issues/${number}`});
+ const log=row(171,'[Issue Log] 排程说明待补','问题原文');
+ const archived=row(145,'历史问题');
+ const task=row(172,'[功能增量] AI 协作工作台','实施负责人：APS-Dev');
+ const {knowledge}=fixture({
+  [endpoint+'/issues?state=all&per_page=100&sort=created&direction=desc&page=1']:[archived,task,log,{...row(173,'[CR] PR'),pull_request:{}}],
+  [endpoint+'/issues/145']:archived,[endpoint+'/issues/172']:task,
+  [endpoint+'/contents/docs/issue-log?ref='+sha]:[{type:'dir',name:'2026-11-04',path:folder}],
+  [endpoint+'/contents/'+folder+'/issues.json?ref='+sha]:file(folder+'/issues.json',JSON.stringify([{number:145,content:'问题描述',solution:'已经核对'}])),
+  [endpoint+'/contents/docs/requirements/operations/handoff-receipts.json?ref='+sha]:file('handoff-receipts.json',JSON.stringify({events:[
+   {source:'APS-Dev',state:'PROCESSED',type:'DEV_DELIVERED',event_key:'record',audit_url:'https://github.com/huiliangtao666/APS/blob/main/docs/test.md',outcomes:[{requirement:'FR-001',after:'In review'}]},
+  ]})),
+ });
+ assert.deepEqual((await knowledge.business('issues')).items.map(item=>item.number),[171,145]);
+ assert.equal((await knowledge.businessIssue('145')).resolution,'已经核对');
+ await assert.rejects(()=>knowledge.businessIssue('172'),{status:404});
+ assert.deepEqual((await knowledge.business('development')).items.map(item=>item.number),[172]);
+ assert.deepEqual((await knowledge.business('agents','APS-Dev')).items.map(item=>item.status),['待处理','已完成']);
+ assert.deepEqual((await knowledge.business('agents','APS-QA')).items,[]);
+ assert.ok((await knowledge.business('requirements')).items.every(item=>item.links.every(link=>!link.url.endsWith('.json'))));
+});
