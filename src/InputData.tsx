@@ -102,7 +102,7 @@ export function InputData({api,canWrite,canExport,reason,navigationHost}:Props){
   try{
    const saved=await api(workbenchRunPath(runId));
    if(generation===loadGeneration.current&&!manualRun.current&&saved.datasetId===datasetId&&saved.result){
-    workbookView(saved);setRun(saved);setPage(page=>page==='issues'?page:'result');setStage('A5');
+    workbookView(saved);setRun(saved);setPage(page=>page==='issues'||page==='collaboration'?page:'result');setStage('A5');
    }
   }catch{if(generation===loadGeneration.current)setMessage('冻结运行无法恢复，请在排程结果中重新选择。');}
  }
