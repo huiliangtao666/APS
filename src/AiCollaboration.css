@@ -54,6 +54,9 @@
 .ai-record-header p { margin: 0 0 10px; }
 .ai-entry-lead { font-size: 16px; }
 .ai-sources { padding-left: 20px; }
+.ai-attachments { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; }
+.ai-attachments a { display: inline-block; padding: 6px 10px; border: 1px solid var(--ai-line); border-radius: 7px; background: var(--ai-panel); }
+.ai-attachments small { margin-left: 5px; color: #526977; white-space: nowrap; }
 .ai-list-header, .ai-conversation-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .ai-conversation-controls { justify-content: flex-start; padding-bottom: 13px; margin-bottom: 17px; border-bottom: 1px solid var(--ai-line); }
 .ai-conversation-controls select { max-width: 100%; }

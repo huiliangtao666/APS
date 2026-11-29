@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createKnowledge,safeKnowledgePath,knowledgeCategories} from '../server/collaboration-knowledge.mjs';
 const sha='a'.repeat(40);
 const file=(path,text)=>({type:'file',path,name:path.split('/').at(-1),sha:'b'.repeat(40),size:Buffer.byteLength(text),encoding:'base64',content:Buffer.from(text).toString('base64')});
@@ -69,8 +70,8 @@ test('business knowledge keeps the issue log, development and role records disti
  const endpoint='/repos/huiliangtao666/APS';
  const folder='docs/issue-log/2026-11-04';
  const row=(number,title,body='')=>({number,title,body,state:'open',html_url:`https://github.com/huiliangtao666/APS/issues/${number}`});
- const log=row(171,'[Issue Log] 排程说明待补','问题原文');
- const archived=row(145,'历史问题');
+ const log={...row(171,'[Issue Log] 排程说明待补','问题原文'),created_at:'2026-11-10T02:00:00Z',updated_at:'2026-11-10T02:00:00Z'};
+ const archived={...row(145,'历史问题'),created_at:'2026-11-02T01:00:00Z',updated_at:'2026-11-20T01:00:00Z'};
  const task=row(172,'[功能增量] AI 协作工作台','实施负责人：APS-Dev');
  const {knowledge}=fixture({
   [endpoint+'/issues?state=all&per_page=100&sort=created&direction=desc&page=1']:[archived,task,log,{...row(173,'[CR] PR'),pull_request:{}}],
@@ -82,6 +83,7 @@ test('business knowledge keeps the issue log, development and role records disti
   ]})),
  });
  assert.deepEqual((await knowledge.business('issues')).items.map(item=>item.number),[171,145]);
+ assert.deepEqual((await knowledge.business('issues')).items.map(item=>item.sequence),[2,1]);
  assert.equal((await knowledge.businessIssue('145')).resolution,'已经核对');
  await assert.rejects(()=>knowledge.businessIssue('172'),{status:404});
  assert.deepEqual((await knowledge.business('development')).items.map(item=>item.number),[172]);
@@ -97,4 +99,44 @@ test('project knowledge exposes the verified production ontology and its source 
  assert.equal(items[0].title,'生产排程知识图谱');
  assert.match(items[0].links[0].url,/ontology-v7\/README\.md$/);
  assert.equal(calls.length,0);
+});
+
+test('library numbers start with the earliest item in each category and data links resolve to ZIPs',async()=>{
+ const {knowledge}=fixture();
+ const {items:designs}=await knowledge.business('requirements');
+ assert.equal(designs.at(-1).id,'v03');
+ assert.ok(designs.find(item=>item.id==='assistant').links.some(link=>link.url.endsWith('/pull/173')));
+ assert.deepEqual(designs.map(item=>item.sequence),Array.from({length:designs.length},(_,i)=>designs.length-i));
+ const {items:scenarios}=await knowledge.business('scenarios');
+ assert.deepEqual(scenarios.map(item=>[item.id,item.sequence]),[['alternatives',4],['day',3],['joint',2],['material',1]]);
+ for(const item of scenarios){
+  assert.ok(item.attachments.length);
+  for(const {file} of item.attachments){
+   assert.match(file,/^[a-z-]+\.zip$/);
+   const bytes=readFileSync(new URL('../public/knowledge/validation/'+file,import.meta.url));
+   assert.equal(bytes.readUInt32LE(),0x04034b50);
+  }
+ }
+});
+
+test('code coverage includes shared files and reports when GitHub cannot return a complete tree',async()=>{
+ const treePath='/repos/huiliangtao666/APS/git/trees/'+sha+'?recursive=1';
+ const tracked={
+  'server/workbook-assistant.mjs':'ai','src/AiCollaboration.tsx':'collaboration','server/daily-model.mjs':'daily',
+  'server/urgent-order-engine.mjs':'trials','src/MpsReport.tsx':'results','server/workbook-parse.mjs':'inputs',
+  'server/workbook-plan.mjs':'planning','qa/evidence/a.xlsx':'support','.gitignore':'platform','src/future.component.tsx':'platform',
+ };
+ const {knowledge}=fixture({[treePath]:{truncated:false,tree:[
+  {path:'src',type:'tree'},...Object.keys(tracked).map(path=>({path,type:'blob'})),
+ ]}});
+ const {items,note,links}=await knowledge.business('code');
+ assert.equal(items.length,9);
+ for(const item of items)assert.equal(item.fileCount,Object.values(tracked).filter(id=>id===item.id).length);
+ assert.match(note,/全部 10 项文件/);
+ assert.ok(links[0].url.endsWith('/tree/'+sha));
+ const truncated=fixture({[treePath]:{truncated:true,tree:[]}});
+ const fallback=await truncated.knowledge.business('code');
+ assert.ok(fallback.items.every(item=>item.fileCount===undefined));
+ assert.match(fallback.note,/暂未取到/);
+ assert.ok(fallback.links[0].url.endsWith('/tree/'+sha));
 });

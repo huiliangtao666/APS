@@ -2,11 +2,13 @@ import {useEffect,useState,type ReactNode} from 'react';
 import {CollaborationBuilder} from './CollaborationWorkflows';
 import {OntologyGraph} from './OntologyGraph';
 import type {QueryApi} from './QueryReportsTypes';
+import {appPath} from './app-path';
 
 export type AgentRole={id:string;name:string;summary:string};
 type SourceLink={label:string;url:string};
-type Entry={id:string;title:string;number?:number;meta?:string;status?:string;summary?:string;description?:string;
- updatedAt?:string;source?:string;roles?:string[];url?:string;links?:SourceLink[];sections?:{title:string;lines:string[]}[]};
+type Entry={id:string;title:string;number?:number;sequence?:number;fileCount?:number;meta?:string;status?:string;summary?:string;description?:string;
+ createdAt?:string;updatedAt?:string;source?:string;roles?:string[];url?:string;links?:SourceLink[];sections?:{title:string;lines:string[]}[];
+ attachments?:{label:string;file:string}[]};
 type RecordPage={items:Entry[];note?:string;links?:SourceLink[];limited?:boolean};
 type IssueEntry=Entry&{resolution:string;comments:{id:number;at:string;text:string}[]};
 type Conversation={id:string;datasetId:string;datasetName:string;version:number;title:string;updatedAt:string;count:number};
@@ -14,7 +16,8 @@ type ConversationTurn={id:string;text?:string;createdAt:string;status:string;mod
 const records='/collaboration/business';
 const conversations='/workbooks/assistant/conversations';
 const displayTime=(value?:string)=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Singapore',hour12:false}):'';
-const categories=[['requirements','需求'],['code','代码'],['ontology','知识图谱'],['scenarios','验证场景'],['issues','问题'],['development','开发任务']] as const;
+const entryDate=(item:Entry)=>item.updatedAt?displayTime(item.updatedAt):item.createdAt?.slice(0,10);
+const categories=[['requirements','需求设计'],['code','代码'],['ontology','知识图谱'],['scenarios','验证场景'],['issues','问题'],['development','开发任务']] as const;
 const progress:Record<string,string>={queued:'排队',submitting:'发送中',waiting:'等待处理',running:'处理中',calculating:'计算中',completed:'已完成',failed:'处理失败',cancelled:'已取消',interrupted:'已中断',unconfirmed:'回执待核实'};
 const requestText:Record<string,string>={consult:'排程咨询',plan:'调整计划','direct-plan':'直接试排','apply-plan':'确认调整计划',apply:'确认执行建议',rules:'优化规则'};
 
@@ -60,11 +63,12 @@ function ReadableText({value}:{value:string}){
 }
 
 function EntryHeading({entry}:{entry:Entry}){
- return <header className="ai-record-header"><h2>{entry.title}</h2><p>
-  {entry.meta}{entry.number&&<>#{entry.number} </>}{entry.status&&<> · {entry.status} </>}
-  {entry.updatedAt&&<> · 更新于 {displayTime(entry.updatedAt)}</>}
-  {entry.source&&<> · {entry.source}</>}
- </p></header>;
+ const details=[entry.meta,entry.number&&`GitHub #${entry.number}`,entry.status,
+  entry.updatedAt?`更新于 ${entryDate(entry)}`:entryDate(entry),entry.source,entry.fileCount!==undefined&&`${entry.fileCount} 项文件`].filter(Boolean);
+ return <header className="ai-record-header">
+  <h2>{entry.sequence&&`${entry.sequence}. `}{entry.title}</h2>
+  {!!details.length&&<p>{details.join(' · ')}</p>}
+ </header>;
 }
 
 function IssuesDetail({api,entry}:{api:QueryApi;entry:Entry}){
@@ -84,6 +88,11 @@ function EntryDetail({entry}:{entry:Entry}){
   {entry.description&&(entry.summary?<details><summary>查看任务原说明</summary><ReadableText value={entry.description}/></details>:
    <><h3>工作内容与进度</h3><ReadableText value={entry.description}/></>)}
   {entry.sections?.map(section=><section key={section.title}><h3>{section.title}</h3><ul>{section.lines.map(line=><li key={line}>{line}</li>)}</ul></section>)}
+  {!!entry.attachments?.length&&<section><h3>下载数据</h3><ul className="ai-attachments">
+   {entry.attachments.map(({label,file})=><li key={file}>
+    <a href={appPath('/knowledge/validation/'+encodeURIComponent(file))} download={label+'.zip'}>{label} <small>ZIP ↓</small></a>
+   </li>)}
+  </ul></section>}
   {entry.id==='aps-ontology-v7'&&<OntologyGraph/>}
   <Sources links={entry.url?[{label:'打开原记录',url:entry.url}]:entry.links}/>
  </>;
@@ -98,8 +107,8 @@ export function ProjectKnowledge({api}:{api:QueryApi}){
   <nav className="ai-filter" aria-label="知识分类">{categories.map(([id,label])=><button key={id} type="button" aria-current={category===id?'page':undefined} onClick={()=>{setCategory(id);setSelected('');}}>{label}</button>)}</nav>
   <Status {...recordsPage}/>
   <div className="ai-record-list">{items.map(item=><button type="button" key={item.id} aria-pressed={entry?.id===item.id} onClick={()=>setSelected(item.id)}>
-   <strong>{item.number?`#${item.number} `:''}{item.title}</strong>
-   {(item.meta||item.status||item.updatedAt)&&<small>{[item.meta,item.status,displayTime(item.updatedAt)].filter(Boolean).join(' · ')}</small>}
+   <strong>{item.sequence?`${item.sequence}. `:''}{item.title}</strong>
+   {(item.meta||item.number||item.status||entryDate(item))&&<small>{[item.meta,item.number&&`GitHub #${item.number}`,item.status,entryDate(item)].filter(Boolean).join(' · ')}</small>}
   </button>)}</div>
   {recordsPage.data&&!items.length&&<p>此处暂无记录。</p>}
   {recordsPage.data?.limited&&<p>显示当前批次，完整清单见原入口。</p>}

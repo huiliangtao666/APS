@@ -1,4 +1,5 @@
 import {businessContent,developmentSummaries,workspaceRoles} from './collaboration-business-content.mjs';
+import {countCodeFiles} from './collaboration-code-inventory.mjs';
 
 const repo='huiliangtao666/APS';
 const projectUrl='https://github.com/users/huiliangtao666/projects/2';
@@ -15,10 +16,10 @@ const isDevelopment=(row,archive)=>row?.title&&!isLog(row,archive)&&developmentP
 const projectQuery=`query($cursor:String) {
  user(login:"huiliangtao666") { projectV2(number:2) { id items(first:50,after:$cursor) {
   pageInfo { hasNextPage endCursor }
-  nodes { id updatedAt fieldValues(first:20) { nodes {
+  nodes { id createdAt updatedAt fieldValues(first:20) { nodes {
    ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField { name } } }
    ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2Field { name } } }
-  } } content { ... on Issue { number title url body } ... on DraftIssue { title body } } }
+  } } content { ... on Issue { number title url body createdAt } ... on DraftIssue { title body createdAt } } }
  } } }
 }`;
 
@@ -89,8 +90,8 @@ export function createBusinessRecords({request,content,source,projectAccess}){
     const id=entry.number?'issue-'+entry.number:card.id;
     const previous=items.get(id);
     const roles=new Set([...owners.split(/[\s、,，;；]+/),...assignedRoles(issueByNumber.get(entry.number)||entry)]);
-     items.set(id,{id,number:entry.number,title:registered?`${registered.id} · ${registered.title}`:title(entry.title),...developmentSummaries[entry.number],status:states[rawStatus]||rawStatus||'待核实',
-     description:(entry.body||previous?.description||registered?.text||'').slice(0,20000),updatedAt:card.updatedAt,createdAt:previous?.createdAt,
+     items.set(id,{id,number:entry.number,title:registered?.title||title(entry.title),meta:registered?.id,...developmentSummaries[entry.number],status:states[rawStatus]||rawStatus||'待核实',
+     description:(entry.body||previous?.description||registered?.text||'').slice(0,20000),updatedAt:card.updatedAt,createdAt:previous?.createdAt||entry.createdAt||card.createdAt,
      roles:roleNames.filter(role=>roles.has(role)),source:'Project 2',url:`${projectUrl}?pane=issue&itemId=${encodeURIComponent(card.id)}`});
    }
    limited=project.items.pageInfo.hasNextPage;
@@ -129,10 +130,34 @@ export function createBusinessRecords({request,content,source,projectAccess}){
   }
   return {...current,items:[...current.items.filter(item=>item.roles.includes(role)),...history].sort(latestFirst)};
  }
+ function numbered(page){
+  const oldestFirst=(a,b)=>(Date.parse(a.createdAt||a.updatedAt)||0)-(Date.parse(b.createdAt||b.updatedAt)||0)||
+   (a.number||0)-(b.number||0);
+  return {...page,items:[...page.items].sort(oldestFirst).map((item,index)=>({...item,sequence:index+1})).reverse()};
+ }
+ async function codeOverview(items){
+  let sha;
+  try{
+   ({sha}=await source());
+   const tree=await request(`/repos/${repo}/git/trees/${sha}?recursive=1`);
+   if(tree.truncated||!Array.isArray(tree.tree))throw Error('incomplete tree');
+   const counts=countCodeFiles(tree.tree);
+   const total=[...counts.values()].reduce((sum,count)=>sum+count,0);
+   return {items:items.map(item=>({...item,fileCount:counts.get(item.id)||0})),
+    note:`按业务功能归纳 Git main 的全部 ${total} 项文件。各类下方可查相关任务、变更和实现记录。`,
+    links:[{label:'Git main 完整目录',url:`https://github.com/${repo}/tree/${sha}`}]};
+  }catch{
+   return {items,note:'Git 文件数暂未取到，完整范围见 Git main 原目录。',
+    links:[{label:'Git main 完整目录',url:`https://github.com/${repo}/tree/${sha||'main'}`}]};
+  }
+ }
  async function business(section,role){
-  if(Object.hasOwn(businessContent,section))return {items:businessContent[section].map(item=>({...item,links:item.links.map(link=>link.path?readme(link.label,link.path):link)}))};
-  if(section==='issues')return listIssues();
-  if(section==='development')return development();
+  if(Object.hasOwn(businessContent,section)){
+   const items=businessContent[section].map(item=>({...item,links:item.links.map(link=>link.path?readme(link.label,link.path):link)}));
+   return numbered(section==='code'?await codeOverview(items):{items});
+  }
+  if(section==='issues')return numbered(await listIssues());
+  if(section==='development')return numbered(await development());
   if(section==='agents')return agentTasks(role);
   fail('请选择项目知识分类。');
  }
