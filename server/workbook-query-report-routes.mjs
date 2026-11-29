@@ -1,4 +1,4 @@
-import {workbookQueryContext,workbookQueryBoundContext} from './workbook-query-report-context.mjs';
+import {createWorkbookQueryReader,workbookQueryBoundContext} from './workbook-query-report-context.mjs';
 import {workbookReportDomain} from './workbook-query-report-adapter.mjs';
 import {hash} from './workbook-model.mjs';
 
@@ -28,9 +28,10 @@ export function registerWorkbookQueryReportRoutes(router,ctx,domain=workbookRepo
     if(Buffer.byteLength(data)>256*1024)bad('QUERY_RESPONSE_LIMIT',413);
     res.type('application/json').send(data);
   };
-  const source=(q,req)=>workbookQueryBoundContext(ctx,q.identity,ctx.actorKey(req));
+  const readContext=createWorkbookQueryReader(ctx);
+  const source=(q,req)=>workbookQueryBoundContext(ctx,q.identity,ctx.actorKey(req),readContext);
   router.get(prefix+'/context',ctx.permission('read'),handle((req,res)=>{
-    const q=parse(req),value=workbookQueryContext(ctx,q,ctx.actorKey(req));
+    const q=parse(req),value=readContext(q,ctx.actorKey(req));
     respond(res,{...domain.catalog(value),preferenceScope:hash(ctx.actorKey(req)),identity:value.identity});
   }));
   for(const kind of ['options','query','detail','value',...['process','products','parameters'].filter(key=>typeof domain[key]==='function')])router.get(prefix+'/'+kind,ctx.permission('read'),handle((req,res)=>{

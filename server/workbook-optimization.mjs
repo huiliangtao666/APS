@@ -1,11 +1,52 @@
 import {hash, rows} from './workbook-model.mjs';
 
+export const algorithms = {
+ baseline: {id:'greedy',name:'原顺序贪心调度',method:'按导入顺序处理需求，逐步安排完整工序链。工序接不上时撤销该次安排，再处理下一笔。',focus:'快速生成可行排程，便于观察原顺序对资源分配的影响。'},
+ delivery: {id:'edd',name:'最早交期规则（EDD）',method:'先按最晚到货日排序，同一天按最晚发运日、需求编号排序，然后安排各笔需求。',focus:'优先给交期紧的需求分配产能。'},
+ cleaning: {id:'product_batching',name:'同品排序启发式',method:'把同一成品的需求相邻排序，组内按交期排列。生产批由本轮合批设置和资源约束决定。',focus:'减少成品切换，降低清洗占用。'},
+ annealing: {id:'simulated_annealing',name:'模拟退火（SA）',method:'从原顺序生成初始解，交换两笔需求的顺序后重排。按目标评分，随搜索推进逐步减少接受较差交换的概率。',focus:'跳出当前顺序附近的局部最优。'},
+ tabu: {id:'tabu_search',name:'禁忌搜索（TS）',method:'从原顺序出发，比较交换需求顺序后得到的候选。短期限制重复交换，能刷新最好结果的交换可例外。',focus:'减少反复尝试相同交换，把计算时间用在其他排序上。'},
+ backfill: {id:'shift_backfill',name:'按交期跨班次补排',method:'先按同品顺序初排，再按交期和班次负荷为未排需求尝试其他时段。每笔补排仍需通过资源、工艺和物料检查。',focus:'保留初排任务，利用其他班次扩大排入范围。'},
+ mergeDelivery: {id:'edd_demand_merge',name:'最早交期规则与需求合批',method:'按交期处理需求，在兼容且合计能装入一批时尝试合批。逐单检查到货和效期，合批失败后继续逐笔试排。',focus:'优先考虑紧交期需求，同时减少重复开批。'}
+};
+export const strategies = Object.keys(algorithms);
+export const comparisonAlgorithms=['baseline','delivery','cleaning','annealing','tabu'];
+export const searchTimeoutMs = 120_000;
+export const isOptimizationSearch = strategy => strategy === 'annealing' || strategy === 'tabu';
+const objectives = ['delivery', 'cleaning', 'stability'];
+
+export function validateObjectives(value) {
+ if (!Array.isArray(value) || value.length !== objectives.length ||
+     new Set(value).size !== objectives.length || value.some(id => !objectives.includes(id))) {
+  throw Error('请按优先级排列交期、清洗和计划变动，每个目标只能选择一次。');
+ }
+ return value;
+}
+
+const numberOrder = (a, b, field) => Number(a[field]) - Number(b[field]);
+const textOrder = (a, b, field) => String(a[field]).localeCompare(String(b[field]));
+const deliveryOrder = (a, b) => numberOrder(a, b, '最晚到货日') ||
+ numberOrder(a, b, '按要求日最晚发运日') || textOrder(a, b, '需求编号');
+
 export function orderOptimizationDemands(demands, strategy) {
- if (!Array.isArray(strategy)) return demands;
- const byId = new Map(demands.map(row => [row['需求编号'], row]));
- if (strategy.length !== demands.length || new Set(strategy).size !== demands.length ||
-     strategy.some(id => !byId.has(id))) throw Error('试排顺序与冻结需求不匹配');
- return strategy.map(id => byId.get(id));
+ if (strategy === 'baseline' || strategy === undefined) return demands;
+ if (Array.isArray(strategy)) {
+  const byId = new Map(demands.map(demand => [demand['需求编号'], demand]));
+  if (strategy.length !== demands.length || new Set(strategy).size !== demands.length ||
+      strategy.some(id => !byId.has(id))) throw Error('搜索顺序与冻结需求不匹配');
+  return strategy.map(id => byId.get(id));
+ }
+ if (strategy === 'delivery') return demands.toSorted(deliveryOrder);
+ if (strategy === 'cleaning') {
+  const byProduct = new Map();
+  for (const demand of demands.toSorted(deliveryOrder)) {
+   const product = demand['成品编号'];
+   if (!byProduct.has(product)) byProduct.set(product, []);
+   byProduct.get(product).push(demand);
+  }
+  return Array.from(byProduct.values()).flat();
+ }
+ throw Error('未知排程策略');
 }
 
 const taskKey = task => JSON.stringify([task.orderId, task.productId, task.routeStepId,...(task.demandIds?[task.demandIds.toSorted()]:[])]);
@@ -65,6 +106,22 @@ export function optimizationMetrics(plan, baseline) {
   ...(plan.demandMerge?{mergedBatches:plan.demandMerge.batches.length,mergedDemands:sum(plan.demandMerge.batches,b=>b.demands.length)}:{}),
   changedTasks: baseline ? taskChanges(plan.tasks, baseline.tasks) : null
  };
+}
+
+export function rankOptimization(candidates, priorities) {
+ const valid = candidates.filter(c => c.status === 'valid');
+ return valid.toSorted((a, b) => compareOptimization(a.metrics, b.metrics, priorities) ||
+  strategies.indexOf(a.strategy) - strategies.indexOf(b.strategy));
+}
+
+export function compareOptimization(a, b, priorities) {
+ const metrics = {delivery: ['late', 'lateDays'], cleaning: ['cleaningMinutes', 'cleaningCount'], stability: ['changedTasks']};
+ for (const field of ['unplannedKg', 'unplanned', ...priorities.flatMap(id => metrics[id])]) {
+  if (a[field] === null || b[field] === null) continue;
+  const difference = a[field] - b[field];
+  if (Math.abs(difference) > 1e-6) return difference / Math.max(1, Math.abs(a[field]), Math.abs(b[field]));
+ }
+ return 0;
 }
 
 // Verify frozen selection/coverage separately so the engine cannot change

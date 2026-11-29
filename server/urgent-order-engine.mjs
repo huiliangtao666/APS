@@ -5,11 +5,14 @@ import {urgentError,URGENT_CONTRACT,requireUrgentModel} from './urgent-order-inp
 import {prepareWorkspace,continueFaultTask,workspaceCheck} from './urgent-workspace-policy.mjs';
 import {attachStatusPolicy,statusVariant} from './urgent-status-policy.mjs';
 
-export function freezeUrgent(d,p,base,override){
+export function freezeUrgent(d,p,base,override,{explicitFactProtection=false}={}){
  requireUrgentModel(d,base);const daily=!minuteMode(d),observed=daily?p.facts.observationDay:p.facts.observationMinute;if(p.facts.sourceResultHash!==hash(base))throw urgentError('URGENT_FACT_SOURCE_CHANGED','原计划结果已变化，请重新核对执行事实');
  const workspace=prepareWorkspace(d,p,base,override);
  const priorityDirection=daily?p.workspace?.priorityDirection:minuteParameter(d,'GLOBAL','客户服务优先级排序方向',d.parameterContext?.effectiveDay??p.selection.startDay);if(!['数值小优先','数值大优先'].includes(priorityDirection))throw urgentError('URGENT_PRIORITY_DIRECTION','缺少明确的客户服务优先级排序方向，不猜测数值大/小优先');
- const protectionMinutes=daily?0:boundary(d,'重排保护时段',p.selection.startDay);if(!Number.isSafeInteger(protectionMinutes)||protectionMinutes<0)throw urgentError('URGENT_PROTECTION','重排保护时段须为明确的非负整数分钟');
+ const protectionDay=d.parameterContext?.effectiveDay??p.selection.startDay;
+ const protectionExists=d.effectiveParameters?.values?.some(r=>r.object==='GLOBAL'&&r.field==='重排保护时段'&&Number(r.from)<=protectionDay&&protectionDay<Number(r.to));
+ const protectionMinutes=daily||explicitFactProtection&&!protectionExists?0:boundary(d,'重排保护时段',p.selection.startDay);
+ if(!Number.isSafeInteger(protectionMinutes)||protectionMinutes<0)throw urgentError('URGENT_PROTECTION','重排保护时段须为明确的非负整数分钟');
  const factById=new Map(p.facts.tasks.map(f=>[f.id,f])),statuses=new Map(p.facts.tasks.map(f=>[f.id,f.status])),seedTasks=base.tasks.filter(t=>workspace?.fixedTaskIds.includes(t.id)||statuses.get(t.id)!=='not_started'||(!daily||p.facts.statusPolicy!=='daily-adjustable-started-v2')&&t.start<observed+protectionMinutes&&t.end>observed).map(t=>{const f=factById.get(t.id);if(daily)return {...structuredClone(t),start:f?.startDay??t.start,end:f?.endDay??t.end,quantity:f?.quantity??t.quantity,executionStatus:statuses.get(t.id)==='not_started'?'locked':statuses.get(t.id)};return continueFaultTask(d,p,{...structuredClone(t),start:f?.startMinute??t.start,startMinute:f?.startMinute??t.start,end:f?.endMinute??t.end,endMinute:f?.endMinute??t.end,quantity:f?.quantity??t.quantity,cleaning:structuredClone(f?.cleaning??t.cleaning),laborIntervals:structuredClone(f?.laborIntervals??t.laborIntervals),toolEndMinute:f?.toolEndMinute??t.toolEndMinute,executionStatus:statuses.get(t.id)==='not_started'?'locked':statuses.get(t.id)});});
  const protectedIds=new Set(seedTasks.map(t=>t.id));
  for(const t of seedTasks)if(t.predecessor&&!protectedIds.has(t.predecessor))throw urgentError('URGENT_PREDECESSOR_FACT','受保护任务的前序须有明确保留事实 '+t.id);
@@ -44,7 +47,7 @@ export function freezeUrgent(d,p,base,override){
  if(future.length)throw urgentError('URGENT_FUTURE_BATCH','存在尚未到观察时点的生效批次，请明确推进观察时点后计算。',{batchIds:future.map(b=>b.id)});
  const outside=rows(d,'每日需求').filter(r=>Number(r['需求日'])<p.selection.startDay||Number(r['需求日'])>=p.selection.endDay);
  if(outside.length)throw urgentError('URGENT_OUTSIDE_WINDOW','全部剩余需求须明确纳入窗口，不能静默过滤窗外需求。',{demands:outside.map(r=>({id:r['需求编号'],day:Number(r['需求日'])}))});
- d.urgentOrder={contract:URGENT_CONTRACT,planId:p.id,revision:p.revision,factsRevision:p.factsRevision,baseRunId:p.headRunId,baseResultHash:hash(base),batchIds:included.map(b=>b.id),timeUnit:daily?'day':'minute',...(daily?{observationDay:observed,effectiveDay:Math.max(observed,...included.map(b=>b.effectiveDay))}:{observationMinute:observed,effectiveMinute:Math.max(observed,...included.map(b=>b.effectiveMinute))}),protectionMinutes,priorityDirection,seedTasks,seedAllocations,baseGroups,completed:p.facts.completed,configurationChanges:p.configurationChanges||[],baseParameterHash:base.source?.parameterHash,strategy:'urgent > customer priority > delivery deadline > effective sequence > demand ID',factsHash:hash(p.facts)};
+ d.urgentOrder={contract:URGENT_CONTRACT,planId:p.id,revision:p.revision,factsRevision:p.factsRevision,baseRunId:p.headRunId,baseResultHash:hash(base),batchIds:included.map(b=>b.id),timeUnit:daily?'day':'minute',...(daily?{observationDay:observed,effectiveDay:Math.max(observed,...included.map(b=>b.effectiveDay))}:{observationMinute:observed,effectiveMinute:Math.max(observed,...included.map(b=>b.effectiveMinute))}),protectionMinutes,priorityDirection,seedTasks,seedAllocations,seedReplenishmentPlans:structuredClone((base.replenishmentPlans||[]).filter(r=>seedAllocations.some(a=>a.supplyId==='replenishment:'+r.id))),baseGroups,completed:p.facts.completed,configurationChanges:p.configurationChanges||[],baseParameterHash:base.source?.parameterHash,strategy:'urgent > customer priority > delivery deadline > effective sequence > demand ID',factsHash:hash(p.facts)};
  attachStatusPolicy(d,p,base);if(d.urgentOrder.statusPolicy){const initial=statusVariant(d,[]);delete initial.urgentOrder.statusVariant;return initial;}return d;
 }
 

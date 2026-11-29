@@ -20,7 +20,9 @@ import { applyPraetorRuntime } from "@praetor/lite-app-runtime";
 // shim silently no-ops → every `/api/*` 404s under `/praetor-app/<port>/`.
 // Passing it explicitly here keeps the shim working in dev AND prod.
 // See docs/lite-app-edge-routing.md §6.
-applyPraetorRuntime({ base: import.meta.env.BASE_URL });
+if (typeof window !== 'undefined') {
+  applyPraetorRuntime({ base: import.meta.env?.BASE_URL || '/' });
+}
 
 let started = false;
 

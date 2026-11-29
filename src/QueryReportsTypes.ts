@@ -1,3 +1,4 @@
+import {materialQualityLabel} from './lib/material-status.mjs';
 export type QueryApi = (path:string, body?:object)=>Promise<any>;
 export type QueryContext = {datasetId:string; version:number; runId?:string};
 export type QueryIdentity = QueryContext & {
@@ -20,6 +21,9 @@ export function queryUrl(kind:string, value:object) {
   if(payload.length>12000)throw Error('筛选条件过长，请恢复不限后重新选择');
   return '/workbooks/query-reports/'+kind+'?request='+encodeURIComponent(payload);
 }
+export function equipmentContextUrl(context:QueryContext) {
+  return queryUrl('context',context).replace('/query-reports/','/equipment/');
+}
 export function sameQueryIdentity(a:QueryIdentity,b:QueryIdentity) {
   return ['datasetId','version','runId','fingerprint','inputHash','parameterHash','mappingHash','resultHash','dayZero','minuteOrigin'].every(k=>a[k as keyof QueryIdentity]===b[k as keyof QueryIdentity]);
 }
@@ -36,6 +40,7 @@ export function queryDraftForView(view:QueryView,draft:QueryDraft):QueryDraft{
   return {...draft,filters:Object.fromEntries(Object.entries(draft.filters).filter(([key])=>allowed.has(key)))};
 }
 export function queryValue(value:unknown,column:QueryColumn,identity?:QueryIdentity) {
+  if(column.key==='质量状态'&&typeof value==='string')return materialQualityLabel(value);
   if(value===null||value===undefined||value==='')return '— 未提供';
   if(column.format==='inventory'&&typeof value==='object'){const cell=value as Record<string,unknown>;return ['quantity','reserved','available'].map(key=>cell[key]===null||cell[key]===undefined?'—':String(cell[key])).join(' / ');}
   if((column.format==='date'||column.format==='instant')&&typeof value==='string'&&/^-?\d+(\.\d+)?$/.test(value))value=Number(value);

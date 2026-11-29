@@ -42,12 +42,178 @@
 const COMPANION_PROTOCOL = 1;
 const COMPANION_SOURCE = 'praetor-companion-host';
 const COMPANION_IFRAME_SOURCE = 'praetor-companion-frame';
+// Page-directed operations (Praetor #3967): their own wire version. A command
+// carries the host tag and comes DOWN from the frame; the page's reply
+// carries the frame tag and goes back UP. Same tags as protocol 1, different
+// envelope — see `CompanionPageCommand` in protocol.ts.
+const COMPANION_PAGE_PROTOCOL = 2;
+
+const CHAT_THEMES = ['light', 'dark', 'system'];
+/** `createChat({ features })`: an object of booleans over history / newThread / artifacts; anything else is a TypeError. */
+function chatFeatures(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('praetor.createChat: features must be an object');
+  const out = {};
+  for (const [key, flag] of Object.entries(value)) {
+    if (!['history', 'newThread', 'artifacts'].includes(key)) throw new TypeError(`praetor.createChat: unknown feature '${key}'`);
+    if (typeof flag !== 'boolean') throw new TypeError(`praetor.createChat: features.${key} must be a boolean`);
+    out[key] = flag;
+  }
+  return out;
+}
+
+function chatTheme(value) {
+  if (!CHAT_THEMES.includes(value)) throw new TypeError(`praetor.createChat: theme must be one of ${CHAT_THEMES.join(', ')}`);
+  return value;
+}
+
+// A brand color must read in both chat themes: white text sits on it (the
+// send button) and it sits on white and on the dark page as link text.
+const ACCENT_MIN_CONTRAST = 3;
+function luminance(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+function chatAccent(value) {
+  if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) {
+    throw new TypeError('praetor.createChat: accent must be a #rrggbb color');
+  }
+  const l = luminance(value);
+  const onWhite = contrast(l, 1);
+  const onDark = contrast(l, luminance('#101015'));
+  if (Math.min(onWhite, onDark) < ACCENT_MIN_CONTRAST) {
+    throw new TypeError(`praetor.createChat: accent ${value} is too ${onWhite < onDark ? 'light' : 'dark'} to read in the chat `
+      + `(needs ${ACCENT_MIN_CONTRAST}:1 against white and against the dark page; it has ${onWhite.toFixed(1)}:1 and ${onDark.toFixed(1)}:1)`);
+  }
+  return value.toLowerCase();
+}
 
 function randomId(prefix) {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID()}`;
   }
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** A page connection id in the shape the platform checks: `pc-` + a UUID. */
+function pageConnectionIdFor() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return `pc-${crypto.randomUUID()}`;
+  const hex = () => Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0');
+  return `pc-${hex()}${hex()}-${hex()}-4${hex().slice(1)}-${hex()}-${hex()}${hex()}${hex()}`;
+}
+
+/**
+ * The page's bridge `request()` once `praetor.init()` ran (Praetor #4192):
+ * how `createChat({ auth: { type: 'praetor' } })` asks the Portal host that
+ * embeds this page for a companion ticket on the viewer's behalf. Null
+ * outside a Portal host, where the managed app's own gateway answers instead.
+ */
+let hostRequest = null;
+
+function ticketError(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
+
+/**
+ * The Portal host's answer to `getCompanionTicket`, or null when no host
+ * answered (the page is not embedded in Praetor, or the host predates the
+ * request). A host that answered WITHOUT a ticket said why, and that is
+ * the handshake's verdict — not a reason to try the gateway.
+ */
+async function praetorTicketFromHost(appId, renewSessionId) {
+  if (!hostRequest) return null;
+  let payload;
+  try {
+    payload = await hostRequest('getCompanionTicket', { appId, ...(renewSessionId ? { renewSessionId } : {}) }, { timeoutMs: 4000 });
+  } catch {
+    return null;
+  }
+  if (payload && typeof payload.ticket === 'string' && payload.ticket) return payload.ticket;
+  throw ticketError((payload && typeof payload.code === 'string' && payload.code) || 'TICKET_UNAVAILABLE');
+}
+
+/** The app's base path (`/…/`): as given, as the platform injected it, or as the legacy `/praetor-app/<port>/` URL shows it. */
+function praetorAppBase(explicit) {
+  const slash = (base) => (base.endsWith('/') ? base : `${base}/`);
+  if (typeof explicit === 'string' && explicit) return slash(explicit);
+  const injected = typeof globalThis !== 'undefined' ? globalThis.__PRAETOR_APP_BASE__ : undefined;
+  if (typeof injected === 'string' && injected) return slash(injected);
+  if (typeof location !== 'undefined') {
+    const legacy = /^(.*\/praetor-app\/\d+\/)/.exec(location.pathname);
+    if (legacy) return legacy[1];
+  }
+  return '/';
+}
+
+/**
+ * The platform's deployment prefix (`BASE_PATH`, e.g. `/praetor`) as the
+ * page carries it: `window.__PRAETOR_BASE_PATH__`, injected by
+ * `@praetor/lite-app-runtime`'s Vite plugin into a lite-app and by the
+ * platform into its own pages. `''` at the root or when the page carries
+ * none. The app base is a sibling of it, so nothing here derives one from
+ * the other (#4295).
+ */
+function praetorPlatformBasePath() {
+  const injected = typeof globalThis !== 'undefined' ? globalThis.__PRAETOR_BASE_PATH__ : undefined;
+  if (typeof injected !== 'string') return '';
+  const trimmed = injected.trim().replace(/^\/+/, '').replace(/\/+$/, '');
+  return trimmed ? `/${trimmed}` : '';
+}
+
+/**
+ * Why the app's gateway would not issue a ticket, as one of the codes the
+ * `authRequired` / `copilot.error` events carry (Praetor #4361). The gateway
+ * answers `{ error }` with a machine code; the HTTP status alone cannot tell
+ * "not signed in" from "this entry cannot issue at all".
+ */
+function gatewayRefusal(status, body) {
+  const reason = body && typeof body.error === 'string' ? body.error : '';
+  if (status === 401) return 'AUTH_REQUIRED';
+  // `csrf` is the gateway refusing the request shape, not the viewer.
+  if (status === 403) return reason === 'csrf' ? 'TICKET_UNAVAILABLE' : 'FORBIDDEN';
+  // The app has no published assistant, or this viewer may not use it.
+  if (reason === 'lite_app_no_companion' || reason === 'APP_NOT_FOUND') return 'COMPANION_UNAVAILABLE';
+  // The platform behind this base does not issue here: older than this SDK,
+  // or the request never reached its gateway (an app's own 404 page).
+  if (status === 404) return 'ENTRY_UNSUPPORTED';
+  if (reason === 'sso_revalidation_unsupported') return 'SSO_UNSUPPORTED';
+  return 'TICKET_UNAVAILABLE';
+}
+
+/**
+ * An app opened top level has no Portal host: its own gateway issues the
+ * ticket from the login its data plane admits the page on — the app binding
+ * cookie of a managed app, the console session of a public / authorized-users
+ * app (`POST <base>_praetor/companion/ticket`, same-origin, credentials never
+ * leave the browser). `AUTH_REQUIRED` means the viewer is not signed in to
+ * this app — `login()` from `@praetor/lite-app-runtime`.
+ */
+async function praetorTicketFromGateway(appBase, renewSessionId) {
+  const query = renewSessionId ? `?renewSessionId=${encodeURIComponent(renewSessionId)}` : '';
+  let res;
+  try {
+    res = await fetch(`${praetorAppBase(appBase)}_praetor/companion/ticket${query}`, { method: 'POST', credentials: 'same-origin', cache: 'no-store' });
+  } catch {
+    throw ticketError('NETWORK_ERROR');
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw ticketError(gatewayRefusal(res.status, body));
+  if (!body || typeof body.ticket !== 'string' || !body.ticket) throw ticketError('TICKET_UNAVAILABLE');
+  return body.ticket;
+}
+
+/** Ticket failures that say the issuer could not be reached or answered incoherently: worth a retry, not a sign-in. */
+const RETRYABLE_TICKET_CODES = new Set(['NETWORK_ERROR', 'TICKET_UNAVAILABLE']);
+
+/** `auth.type: 'praetor'`: the signed-in Praetor viewer's own ticket, from the host that embeds this page or from the app's gateway. */
+async function praetorTicket(auth, appId, renewSessionId) {
+  const fromHost = await praetorTicketFromHost(appId, renewSessionId);
+  return fromHost !== null ? fromHost : praetorTicketFromGateway(auth.appBase, renewSessionId);
 }
 
 /**
@@ -66,8 +232,15 @@ export async function createChat(options) {
   }
 
   let auth = opts.auth || { type: 'app-portal-sdk' };
-  if (!['app-portal-token', 'app-portal-sdk', 'token-provider'].includes(auth.type)) {
+  if (!['app-portal-token', 'app-portal-sdk', 'token-provider', 'app-ticket', 'praetor'].includes(auth.type)) {
     throw new TypeError(`praetor.createChat: unsupported auth type ${String(auth.type)}`);
+  }
+  // Application-managed login (#3963): the host's own backend issues a
+  // one-time ticket for ITS signed-in user and the page hands it over here.
+  // The same callback answers the frame's renewal requests, so the host
+  // re-confirms its login every time the session is extended.
+  if (auth.type === 'app-ticket' && typeof auth.getTicket !== 'function') {
+    throw new TypeError('praetor.createChat: app-ticket requires getTicket()');
   }
   if (auth.type === 'app-portal-token' && !auth.token) {
     if (auth.fallbackToSdk === false) {
@@ -81,14 +254,46 @@ export async function createChat(options) {
   if (auth.type === 'token-provider' && typeof auth.getToken !== 'function') {
     throw new TypeError('praetor.createChat: token-provider requires getToken()');
   }
+  // Page operations (#3967): the handlers this page implements, by operation
+  // id as declared in praetor-companion.json. Checked up front so a typo is
+  // a thrown error at embed time, not a silent `rejected` reply at run time.
+  const operations = opts.operations || {};
+  if (operations && typeof operations !== 'object') throw new TypeError('praetor.createChat: operations must be an object of handlers');
+  for (const [id, handler] of Object.entries(operations)) {
+    if (typeof handler !== 'function') throw new TypeError(`praetor.createChat: operations['${id}'] must be a function`);
+  }
+
+  // The session's surfaces (Praetor #4362): the publisher's policy on the app
+  // decides what is offered; `features` may decline one, never add one, and
+  // `thread: 'resume'` reopens the viewer's latest conversation instead of a
+  // clean one. Checked here so a typo is a thrown error, not a silent default.
+  const features = opts.features === undefined ? undefined : chatFeatures(opts.features);
+  if (opts.thread !== undefined && opts.thread !== 'new' && opts.thread !== 'resume') {
+    throw new TypeError(`praetor.createChat: thread must be 'new' or 'resume', got ${String(opts.thread)}`);
+  }
+  // The chat document's theme (#4329). Left out, it keeps Praetor's saved
+  // preference (dark by default), as before.
+  let theme = opts.theme === undefined ? undefined : chatTheme(opts.theme);
+  // Brand color for the chat's buttons, links and focus rings; left out, Praetor's blue.
+  let accent = opts.accent === undefined ? null : chatAccent(opts.accent);
+  // A change, null included, has to reach a frame that was not listening yet.
+  let accentChanged = false;
 
   const instanceId = randomId('copilot');
-  const base = opts.praetorUrl || '/copilot-chat';
+  // One connection per page load: a reload mints a new one, and a command
+  // addressed to the old one is refused by the platform as unavailable.
+  const pageConnectionId = pageConnectionIdFor();
+  // Same-origin default: the platform's `/copilot-chat` page under its
+  // deployment prefix. Before #4295 this was the bare `/copilot-chat`, a 404
+  // on every sub-path deployment, and a page had no way to learn the prefix.
+  const base = opts.praetorUrl || `${praetorPlatformBasePath()}/copilot-chat`;
   const url = new URL(base, typeof window !== 'undefined' ? window.location.href : undefined);
   const targetOrigin = url.origin;
   url.searchParams.set('embed', '1');
   url.searchParams.set('appId', String(opts.appId));
   url.searchParams.set('instanceId', instanceId);
+  if (theme) url.searchParams.set('theme', theme);
+  if (accent) url.searchParams.set('accent', accent);
 
   const iframe = document.createElement('iframe');
   iframe.src = url.toString();
@@ -158,31 +363,100 @@ export async function createChat(options) {
     }, targetOrigin);
   }
 
-  async function tokenForHandshake() {
-    if (auth.type === 'app-portal-token') return auth.token;
-    if (auth.type === 'token-provider') return Promise.race([
-      Promise.resolve().then(() => auth.getToken()),
+  function withinTenSeconds(produce) {
+    return Promise.race([
+      Promise.resolve().then(produce),
       new Promise((_, reject) => setTimeout(() => reject(timeoutError()), 10_000)),
     ]);
-    return undefined; // iframe uses its App Portal SDK adapter.
+  }
+
+  /** `copilot.auth` payload: a ticket travels as `ticket`, a portal token as `token`. */
+  async function authForHandshake() {
+    if (auth.type === 'app-ticket') {
+      const ticket = await withinTenSeconds(() => auth.getTicket({}));
+      if (typeof ticket !== 'string' || !ticket) throw new Error('TICKET_UNAVAILABLE');
+      return { type: 'app-ticket', ticket };
+    }
+    if (auth.type === 'praetor') {
+      return { type: 'praetor', ticket: await praetorTicket(auth, String(opts.appId)) };
+    }
+    if (auth.type === 'app-portal-token') return { type: auth.type, token: auth.token };
+    if (auth.type === 'token-provider') {
+      const token = await withinTenSeconds(() => auth.getToken());
+      return { type: auth.type, ...(token ? { token } : {}) };
+    }
+    return { type: auth.type }; // iframe uses its App Portal SDK adapter.
+  }
+
+  /** The frame asks for a renewal ticket shortly before its session expires. */
+  async function answerTicketRequest(env) {
+    if (auth.type !== 'app-ticket' && auth.type !== 'praetor') {
+      framePost('copilot.ticket.rejected', { code: 'TICKET_UNAVAILABLE' }, env.requestId);
+      return;
+    }
+    try {
+      const renewSessionId = env.payload && typeof env.payload.renewSessionId === 'string' ? env.payload.renewSessionId : undefined;
+      const ticket = auth.type === 'praetor'
+        ? await praetorTicket(auth, String(opts.appId), renewSessionId)
+        : await withinTenSeconds(() => auth.getTicket(renewSessionId ? { renewSessionId } : {}));
+      if (typeof ticket !== 'string' || !ticket) throw new Error('TICKET_UNAVAILABLE');
+      framePost('copilot.ticket', { ticket }, env.requestId);
+    } catch (error) {
+      framePost('copilot.ticket.rejected', { code: (error && error.code) || 'TICKET_UNAVAILABLE' }, env.requestId);
+    }
+  }
+
+  // A page operation the assistant asked this page to perform (#3967). Only
+  // the command addressed to THIS connection is run; the reply echoes the
+  // three ids so the platform can tell it from any other page's answer.
+  async function runPageCommand(command) {
+    const reply = (result) => iframe.contentWindow.postMessage({
+      source: COMPANION_IFRAME_SOURCE, protocol: COMPANION_PAGE_PROTOCOL,
+      companionSessionId: command.companionSessionId, pageConnectionId: command.pageConnectionId, requestId: command.requestId,
+      result,
+    }, targetOrigin);
+    const handler = operations[command.operationId];
+    if (typeof handler !== 'function') { reply({ ok: false, error: 'rejected', message: `no handler for ${command.operationId}` }); return; }
+    try {
+      const payload = await handler(command.payload, { operationId: command.operationId, requestId: command.requestId, contractVersion: command.contractVersion });
+      reply({ ok: true, payload: payload === undefined ? null : payload });
+    } catch (error) {
+      // A handler says the page has moved on (or will not) by throwing with a
+      // code; anything else is a failure the assistant reports as such.
+      const code = error && (error.code === 'navigated' || error.code === 'rejected') ? error.code : 'failed';
+      const message = error && typeof error.message === 'string' && error.message ? error.message.slice(0, 1000) : undefined;
+      reply({ ok: false, error: code, ...(message ? { message } : {}) });
+    }
   }
 
   async function onMessage(event) {
     if (destroyed || event.origin !== targetOrigin || event.source !== iframe.contentWindow) return;
     const env = event.data;
+    if (env && env.protocol === COMPANION_PAGE_PROTOCOL && env.source === COMPANION_SOURCE) {
+      if (env.pageConnectionId === pageConnectionId && typeof env.requestId === 'string' && typeof env.operationId === 'string') void runPageCommand(env);
+      return;
+    }
     if (!env || env.source !== COMPANION_IFRAME_SOURCE || env.protocol !== COMPANION_PROTOCOL || env.instanceId !== instanceId) return;
 
     if (env.type === 'copilot.ready') {
       clearTimeout(readyTimer);
       status = 'authenticating';
+      // A setTheme() / setAccent() made before the frame listened would otherwise be lost.
+      if (theme) framePost('copilot.theme', { theme });
+      if (accent || accentChanged) framePost('copilot.accent', { accent });
       try {
-        const token = await tokenForHandshake();
+        const handshakeAuth = await authForHandshake();
         if (destroyed) return;
         framePost('copilot.auth', {
           appId: String(opts.appId),
-          auth: { type: auth.type, ...(token ? { token } : {}) },
+          auth: handshakeAuth,
           context: opts.context || opts.params,
+          ...(features ? { features } : {}),
+          ...(opts.thread ? { thread: opts.thread } : {}),
           hostOrigin: window.location.origin,
+          // The frame registers this page connection for the session it opens
+          // (#3967); a frame older than page operations ignores it.
+          pageConnectionId,
         });
         sessionTimer = setTimeout(() => {
           if (status !== 'ready' && !destroyed) {
@@ -192,13 +466,31 @@ export async function createChat(options) {
           }
         }, 15_000);
       } catch (error) {
-        status = 'auth-required';
+        const code = (error && error.code) || 'TOKEN_UNAVAILABLE';
+        // A Praetor-login handshake says why (`AUTH_REQUIRED`: the viewer is
+        // not signed in — call `login()`; `FORBIDDEN`: may not use the app;
+        // `COMPANION_UNAVAILABLE` / `ENTRY_UNSUPPORTED` / `SSO_UNSUPPORTED`:
+        // this entry cannot open the assistant for this viewer). An issuer
+        // that could not be reached is an error to retry, not a sign-in.
+        const retryable = RETRYABLE_TICKET_CODES.has(code);
+        status = retryable ? 'error' : 'auth-required';
         rejectPending(error);
-        emit('authRequired', { code: 'TOKEN_UNAVAILABLE' });
+        emit(retryable ? 'copilot.error' : 'authRequired', { code });
       }
       return;
     }
 
+    if (env.type === 'copilot.ticket.request') {
+      void answerTicketRequest(env);
+      return;
+    }
+
+    // The frame switched conversations — a history pick or a new chat (#4362).
+    if (env.type === 'copilot.thread.changed') {
+      if (typeof env.payload?.threadId === 'string' && env.payload.threadId) threadId = env.payload.threadId;
+      emit('threadChanged', { threadId });
+      return;
+    }
     if (env.type === 'copilot.authenticated' || env.type === 'copilot.session.created') {
       clearTimeout(sessionTimer);
       status = 'ready';
@@ -276,7 +568,18 @@ export async function createChat(options) {
         framePost('copilot.context.update', { context }, requestId);
       });
     },
-    getState() { return { status, ...(threadId ? { threadId } : {}), ...(finalFeatures ? { features: finalFeatures } : {}) }; },
+    setTheme(next) {
+      if (destroyed) throw new Error('praetor.createChat: instance destroyed');
+      theme = chatTheme(next);
+      framePost('copilot.theme', { theme });
+    },
+    setAccent(next) {
+      if (destroyed) throw new Error('praetor.createChat: instance destroyed');
+      accent = next === null ? null : chatAccent(next);
+      accentChanged = true;
+      framePost('copilot.accent', { accent });
+    },
+    getState() { return { status, pageConnectionId, ...(threadId ? { threadId } : {}), ...(finalFeatures ? { features: finalFeatures } : {}) }; },
     on(type, handler) {
       if (typeof handler !== 'function') throw new TypeError('praetor.createChat: event handler must be a function');
       const handlers = listeners.get(type) || new Set();
@@ -352,6 +655,9 @@ export function createBridge() {
     }
 
     state.ready = true;
+    // `createChat({ auth: { type: 'praetor' } })` on this page asks the host
+    // through this bridge (#4192).
+    hostRequest = request;
     // Announce readiness. If the origin is already known this goes
     // straight to the host; otherwise it's a payload-free handshake to
     // '*' so a null-origin sandboxed iframe can still bootstrap.
@@ -436,6 +742,7 @@ export function createBridge() {
     }
     state.listener = null;
     state.ready = false;
+    if (hostRequest === request) hostRequest = null;
     for (const pending of state.pendingRequests.values()) {
       clearTimeout(pending.timer);
       pending.reject(new Error('praetor: bridge destroyed'));

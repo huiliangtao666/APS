@@ -1,6 +1,7 @@
 import {prepareBusinessImport,importChanges,sourceIdentity,validateImportType} from './workbook-workbench.mjs';
 import {integrateParameterImport} from './parameter-import.mjs';
 import {recordConfigurationImportChanges} from './material-parameter-audit.mjs';
+import {reconcileWorkbookMapping} from './workbook-mapping.mjs';
 import {parentPort,workerData} from 'node:worker_threads';
 import fs from 'node:fs';import {gzipSync,gunzipSync} from 'node:zlib';
 import {parseWorkbook} from './workbook-parse.mjs';
@@ -11,14 +12,12 @@ try{
  const {buffer,sourcePath,oldRef,dataPath,id,name,expectedVersion,fileHash,ignored,adoptParameters,actor,importKind,fileName,overlayResolution}=input;
  const parsed=parseWorkbook(sourcePath?fs.readFileSync(sourcePath):Buffer.from(buffer),workbookSchema,{dayBusinessOnly:importKind==='business'}),old=oldRef?JSON.parse(gunzipSync(fs.readFileSync(oldRef)).toString('utf8')):null;
  let d={...parsed,id,name,version:expectedVersion+1,profile:PROFILE,fileHash,mapping:old?.mapping||null,drafts:old?.drafts||[],createdAt:new Date().toISOString()};
- // The existing opted-in daily target remains linked across native B/P imports.
- if(old?.dailyContext){d.dailyContext=structuredClone(old.dailyContext);d.dailySnapshot=structuredClone(old.dailySnapshot);}
  validateImportType(parsed,importKind);
  let parameterErrors=[];if(parsed.parameterWorkbook){const integrated=integrateParameterImport(parsed,old,{id,name,expectedVersion,fileHash,adoptParameters,actor,overlayResolution});d=integrated.d;parameterErrors=integrated.issues;}
- if(importKind==='business')d=prepareBusinessImport(d,old);
+ if(importKind==='business'||importKind==='minute-business')d=prepareBusinessImport(d,old);
  if(!importKind&&old&&!parsed.parameterWorkbook)for(const [table,values]of Object.entries(old.tables)){const spec=workbookSchema.tables[table];if(spec?.kind!=='输入')continue;const key=r=>table==='单位换算'?[r['物料编号'],r['换算前单位'],r['换算后单位']].join('|'):r[spec.key],incoming=d.tables[table]||[],keys=new Set(incoming.map(key));const retained=values.filter(r=>!keys.has(key(r)));d.tables[table]=[...incoming,...retained];for(const b of old.bindings||[])if(b.sheet===table){const previous=values.find(r=>r._row===b.row),recordKey=b.recordKey??(previous?key(previous):null);if(retained.some(r=>key(r)===recordKey))d.bindings.push({...b,recordKey});}}
- if(old?.dailyContext){d.dailyContext=structuredClone(old.dailyContext);d.dailySnapshot=structuredClone(old.dailySnapshot);}
  if(fileName){if(parsed.parameterWorkbook){const src=d.parameterSources?.at(-1);if(src)src.name=fileName;}else d.businessFileName=fileName;}
+ if(!parsed.parameterWorkbook)reconcileWorkbookMapping(d);
  refreshDerived(d);
  recordConfigurationImportChanges(old,d,{actor,fileHash,fileName,kind:parsed.parameterWorkbook?'parameter':'business'});
  const issues=[...parameterErrors,...parsed.issues.filter(i=>!(i.code==='UNKNOWN_SHEET'&&(ignored||[]).includes(i.sheet))),...validateWorkbook(d,{completeness:false})];

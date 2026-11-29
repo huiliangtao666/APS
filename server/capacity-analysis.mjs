@@ -33,9 +33,9 @@ function suggestions(d,v,req,current){
  if(resource.length>=2){const patch={};for(const c of resource)for(const [key,value]of Object.entries(c.patch))patch[key]={...(patch[key]||s[key]),...value};test({id:'combined',label:'联合改善：'+resource.map(c=>c.label).join('；'),patch});}
  return out.sort((a,b)=>b.gain-a.gain);
 }
-export function analyzeCapacity(v,body,{detail=false}={}){
+export function analyzeCapacity(v,body,{detail=false,resolveDayInput=capacityDayInput}={}){
  const req=capacityRequest(v,body),cache=new Map();
- function calculate(day,scenario=req.scenario){let d=cache.get(day);if(!d){d=capacityDayInput(v,day);if(day===req.day)cache.set(day,d);}const model=buildCapacityConstraints(d,v,req,day,scenario);return {d,model,result:solveCapacityModel(model,req)};}
+ function calculate(day,scenario=req.scenario){let d=cache.get(day);if(!d){d=resolveDayInput(v,day);if(day===req.day)cache.set(day,d);}const model=buildCapacityConstraints(d,v,req,day,scenario);return {d,model,result:solveCapacityModel(model,req)};}
  if(detail){
   const {result}=calculate(req.day),row=result.constraints.find(r=>r.id===body.constraintId);if(!row)throw Object.assign(Error('资源约束已变化，请重新查询'),{status:409});
   const offset=body.offset??0;if(!Number.isInteger(offset)||offset<0)throw Object.assign(Error('明细分页无效'),{status:422});

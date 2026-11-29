@@ -45,19 +45,43 @@ export function minuteIssues(d){
  for(const [object,field]of [['GLOBAL','生产计算精度分钟'],['GLOBAL','甘特显示刻度分钟'],['CAL','第一班开始分钟'],['CAL','第一班结束分钟'],['CAL','第二班开始分钟'],['CAL','第二班结束分钟'],['CAL','日粒度放行时点分钟'],['CAL','日粒度到货时点分钟'],['GLOBAL','最早交付日内时点分钟'],['GLOBAL','最晚交付日内时点分钟'],['GLOBAL','批次到期日内失效分钟']])try{boundary(d,field,0,object);}catch(e){add('配置参数',null,field,e.message);}
  return out;
 }
+export function factoryShiftWindows(d,day,maximum=Infinity,cal=rows(d,'工厂日历').find(r=>Number(r['日序'])===day)){
+ if(!cal)return [];
+ const count=Math.min(Number(cal['生产班次数']),maximum);
+ const definitions=rows(d,'生产班次').filter(r=>Math.floor(Number(r['开始分钟偏移'])/1440)===day).sort((a,b)=>Number(a['开始分钟偏移'])-Number(b['开始分钟偏移']));
+ return definitions.slice(0,count).map((r,i)=>({start:day*1440+boundary(d,(i?'第二':'第一')+'班开始分钟',day,'CAL'),end:day*1440+boundary(d,(i?'第二':'第一')+'班结束分钟',day,'CAL'),source:{sheet:'生产班次',row:r._row,key:r['班次日历编号']}}));
+}
 export function shiftWindows(d,crew,day,resource){
  const cal=rows(d,'工厂日历').find(r=>Number(r['日序'])===day);if(!cal)return [];
- const sunday=new Date(Date.UTC(2026,9,31)+day*86400000).getUTCDay()===0,count=Math.min(Number(cal['生产班次数']),Number(crew[sunday?'周日班次数':'标准日班次数']));
- const definitions=rows(d,'生产班次').filter(r=>Math.floor(Number(r['开始分钟偏移'])/1440)===day).sort((a,b)=>Number(a['开始分钟偏移'])-Number(b['开始分钟偏移']));
- const regular=definitions.slice(0,count).map((r,i)=>({start:day*1440+boundary(d,(i?'第二':'第一')+'班开始分钟',day,'CAL'),end:day*1440+boundary(d,(i?'第二':'第一')+'班结束分钟',day,'CAL'),source:{sheet:'生产班次',row:r._row,key:r['班次日历编号']}}));
+ const sunday=new Date(Date.UTC(2026,9,31)+day*86400000).getUTCDay()===0;
+ const regular=factoryShiftWindows(d,day,Number(crew[sunday?'周日班次数':'标准日班次数']),cal);
  const extra=d.urgentWorkspace?.strategy==='overtime'?d.urgentWorkspace.overtime.filter(o=>o.crew===crew['班组编号']&&(!resource||o.resource===resource)&&Math.floor(o.start/1440)===day).map(o=>({...o,overtime:true})):[];
  const scenario=(d.scenarioConditions?.overtime||[]).filter(o=>o.crew===crew['班组编号']&&(!resource||o.resource===resource)&&Math.floor(o.start/1440)===day).map(o=>({...o,overtime:true}));
  return [...regular,...extra,...scenario];
 }
+// The workbook and its effective parameters are fixed for one calculation.
+// Keep the lookup with that calculation, so edits and other scenarios have their own shifts.
+export function minuteShiftLookup(d){
+ const cache=new Map();
+ return (crew,day,resource)=>{
+  const key=JSON.stringify([crew['班组编号'],day,resource]);
+  if(!cache.has(key))cache.set(key,shiftWindows(d,crew,day,resource));
+  return cache.get(key);
+ };
+}
+const inMinutes=o=>({...o,start:Math.round(o.start*1440),end:Math.round(o.end*1440)});
+export function minuteOccupationLookup(){
+ const cache=new WeakMap();
+ return occupation=>{
+  if(!cache.has(occupation))cache.set(occupation,inMinutes(occupation));
+  return cache.get(occupation);
+ };
+}
 export function crewLoadFits(d,crew,usage,start,end){
- const extra=(d.scenarioConditions?.personnel||[]).filter(x=>x.crew===crew['班组编号']);
- const points=[start,...usage.flatMap(x=>[x.start,x.end]),...extra.flatMap(x=>[x.start,x.end])].filter(n=>start<=n&&n<end);
- return points.every(at=>usage.filter(x=>x.start<=at&&at<x.end).reduce((n,x)=>n+x.amount,0)<=Number(crew['每班可用人数'])+extra.filter(x=>x.start<=at&&at<x.end).reduce((n,x)=>n+x.after-x.before,0));
+ const relevant=usage.filter(x=>x.start<end&&x.end>start);
+ const extra=(d.scenarioConditions?.personnel||[]).filter(x=>x.crew===crew['班组编号']&&x.start<end&&x.end>start);
+ const points=[start,...relevant.flatMap(x=>[x.start,x.end]),...extra.flatMap(x=>[x.start,x.end])].filter(n=>start<=n&&n<end);
+ return points.every(at=>relevant.filter(x=>x.start<=at&&at<x.end).reduce((n,x)=>n+x.amount,0)<=Number(crew['每班可用人数'])+extra.filter(x=>x.start<=at&&at<x.end).reduce((n,x)=>n+x.after-x.before,0));
 }
 export function laborSegments(route,start,end){
  if(route['人员参与方式']!=='首尾参与')return [{start,end}];
@@ -70,62 +94,119 @@ export function laborSegments(route,start,end){
 export function routeMinutes(route,quantity){const base=integer(route['基准加工分钟'],'基准加工'),prepare=integer(route['固定准备分钟'],'准备'),minimum=integer(route['最短工艺分钟'],'最短工艺');const process=route['工时模型']==='固定连续历时'?base:Math.ceil(quantity/Number(route['基准加工量千克'])*base);const duration=Math.max(minimum,prepare+process);if(!(duration>0))throw Error('生产历时须>0');return duration;}
 export function knownMinuteStops(d,currentMinute){return rows(d,'停机安排').filter(r=>instantMinute(r['信息可知时刻'])<=currentMinute).map(r=>({id:r['停机编号'],resource:r['资源编号'],start:integer(r['开始分钟偏移'],'停机开始'),end:integer(r['结束分钟偏移'],'停机结束'),source:{sheet:'停机安排',row:r._row}}));}
 export function wipOccupations(d,start,end){return (d.mapping?.wip_remaining||[]).filter(w=>w.current_occupancy_minute_interval?.[0]<end&&Math.max(w.current_occupancy_minute_interval?.[1],w.tool_release??-Infinity)>start).map(w=>{const [a,b]=w.current_occupancy_minute_interval;return {start:Math.max(a,start),end:Math.max(b,start),resource:w.resource,quantity:w.quantity,crew:w.remaining_labor_pool,people:w.remaining_labor_count,labor:[{start:Math.max(a,b-w.labor_end_minutes,start),end:b}],tools:w.current_tools,toolEnd:w.tool_release,taskId:w.id,kind:'WIP物理保留',source:w.source};});}
-export function minuteResourceCandidate({d,route,quantity,earliest,end,occupancy,daily,resources,crew,pool,standardBatch,currentMinute,predecessor,orderId}){
- const lower=Math.ceil(earliest*1440-1e-7),limit=end*1440,people=Number(route['需求人数']),count=Number(route['每批工装套数']),stops=knownMinuteStops(d,currentMinute),busy=occupancy.map(o=>({...o,start:Math.round(o.start*1440),end:Math.round(o.end*1440)}));
+const blockers={wait:1,shift:2,capacity:4,equipment:8,crew:16,tools:32,cleaning:64,stop:128,window:256,protected:512};
+export function minuteResourceCandidate({d,route,quantity,earliest,end,occupancy,daily,resources,crew,pool,standardBatch,currentMinute,predecessor,orderId,shiftLookup=minuteShiftLookup(d),occupationLookup=inMinutes,stops=knownMinuteStops(d,currentMinute),diagnostic,singleBatch=false,preferredMachine}){
+ const lower=Math.ceil(earliest*1440-1e-7),limit=end*1440,people=Number(route['需求人数']),count=Number(route['每批工装套数']),busy=occupancy.map(occupationLookup);
  const candidates=resources.filter(r=>r['资源类别']==='设备'&&r['资源组编号']===route['设备组编号']&&Number(r['可用数量'])>0),crewId=crew['班组编号'];
- for(let day=Math.floor(lower/1440);day<end;day++)for(const resource of candidates){
-  const allShifts=[];for(let n=Math.floor(lower/1440);n<end;n++)allShifts.push(...shiftWindows(d,crew,n,resource['资源编号']));
+ if(preferredMachine)candidates.sort((a,b)=>Number(b['资源编号']===preferredMachine)-Number(a['资源编号']===preferredMachine));
+ const firstDay=Math.floor(lower/1440),shiftCache=new Map(),busyByResource=new Map(),busyByCrew=new Map(),busyByTool=new Map(),occupiedPoints=new Map();
+ const poolIds=count?new Set(pool):null;
+ for(const o of busy){
+  if(!busyByResource.has(o.resource))busyByResource.set(o.resource,[]);
+  busyByResource.get(o.resource).push(o);
+  if(!busyByCrew.has(o.crew))busyByCrew.set(o.crew,[]);
+  busyByCrew.get(o.crew).push(o);
+  if(poolIds)for(const id of o.tools||[])if(poolIds.has(id)){
+   if(!busyByTool.has(id))busyByTool.set(id,[]);
+   busyByTool.get(id).push(o);
+  }
+ }
+ const toolCaps=new Map(pool.map(t=>[t,Number(resources.find(r=>r['资源编号']===t)?.['单次批量上限千克'])]));
+ const toolCap=count?Math.max(0,...toolCaps.values())*count:Infinity;
+ const predecessorEnd=Number(predecessor?.endMinute);
+ const latestStart=predecessor&&predecessor.routeStepId!==route['路线工序编号']&&Number.isFinite(predecessorEnd)?predecessorEnd+integer(route['最大等待分钟'],'最大等待'):Infinity;
+ const cleaningRules=rows(d,'换型清洗');
+ const minimumCleaning=Math.min(0,...cleaningRules.filter(c=>c['设备组编号']===route['设备组编号']&&c['后产品编号']===route['成品编号']).map(c=>Number(c['清洗分钟'])));
+ // A candidate time includes cleaning, while the waiting limit applies to the actual operation start.
+ const latestCandidate=Number.isFinite(minimumCleaning)?latestStart-minimumCleaning:Infinity;
+ const lastDay=Math.min(end,Math.floor(latestCandidate/1440)+1);
+ let rejected=lower>=limit?blockers.window:lastDay<end||lower>latestStart?blockers.wait:0;
+ if(!candidates.length)rejected|=blockers.equipment;
+ const semi=d.urgentWorkspace?.semiTasks.filter(t=>t.orderId===orderId&&t.routeStepId===route['路线工序编号'])||[];
+ for(let day=firstDay;day<lastDay;day++)for(const resource of candidates){
+  const id=resource['资源编号'],key=id+'|'+day,calendar=rows(d,'工厂日历').find(r=>Number(r['日序'])===day);
+  if(!calendar){rejected|=blockers.shift;continue;}
+  if(!shiftCache.has(id)){
+   const shiftsByDay=[];
+   for(let n=firstDay;n<end;n++)shiftsByDay.push(shiftLookup(crew,n,id));
+   shiftCache.set(id,{shiftsByDay,allShifts:shiftsByDay.flat()});
+  }
+  const {allShifts,shiftsByDay}=shiftCache.get(id);
   const inShifts=(a,b)=>a===b||unionMinutes(allShifts,a,b)>=b-a;
-  const id=resource['资源编号'],key=id+'|'+day,calendar=rows(d,'工厂日历').find(r=>Number(r['日序'])===day);if(!calendar)continue;
-  const regular=shiftWindows(d,crew,day,id).filter(s=>!s.overtime),extra=shiftWindows(d,crew,day,id).filter(s=>s.overtime);
+  const regular=shiftsByDay[day-firstDay].filter(s=>!s.overtime),extra=shiftsByDay[day-firstDay].filter(s=>s.overtime);
   const ratio=Math.min(Number(calendar['生产班次数'])/Number(calendar['日产能分母']),regular.length/Number(crew['标准日班次数'])),capacity=Number(resource['标准日产能千克'])*ratio+extra.reduce((n,o)=>n+o.capacityKg,0),available=capacity-(daily.get(key)||0);
-  const toolCap=count?Math.max(0,...pool.map(id=>Number(resources.find(r=>r['资源编号']===id)?.['单次批量上限千克'])))*count:Infinity;
   const batch=Math.min(quantity,Number(resource['单次批量上限千克']),weightSharedResource(resource)?Number(resource['同时占位上限千克']):Infinity,available,toolCap,standardBatch);
-  if(!(batch>0))continue;const duration=routeMinutes(route,batch),tail=Number(route['结束参与分钟']),head=Number(route['开始参与分钟']);
+  if(!(batch>0)||singleBatch&&batch<quantity){
+   rejected|=toolCap<=0?blockers.tools:regular.length+extra.length===0?blockers.shift:blockers.capacity;
+   continue;
+  }
+  const duration=routeMinutes(route,batch),tail=Number(route['结束参与分钟']),head=Number(route['开始参与分钟']);
   const points=new Set([Math.max(lower,day*1440)]);
   for(const c of d.scenarioConditions?.personnel||[])if(c.crew===crewId)for(const n of [c.start,c.end])if(n>=day*1440&&n<(day+1)*1440)points.add(Math.max(lower,n));
   for(const s of allShifts){for(const n of [s.start,s.end-duration,s.start-duration+tail,s.end-head])if(n>=day*1440&&n<(day+1)*1440)points.add(Math.max(lower,n));}
-  for(const o of busy)for(const n of [o.end,o.toolEnd,o.end-duration+tail,...(o.labor||[]).flatMap(l=>[l.end,l.end-duration+tail])])if(Number.isFinite(n)&&n>=day*1440&&n<(day+1)*1440)points.add(Math.max(lower,n));
+  const occupiedKey=day+'|'+duration;
+  if(!occupiedPoints.has(occupiedKey)){
+   const boundaries=new Set(),dayFrom=day*1440,dayTo=dayFrom+1440,shifted=tail-duration;
+   const add=n=>{if(Number.isFinite(n)&&n>=dayFrom&&n<dayTo)boundaries.add(Math.max(lower,n));};
+   for(const o of busy){
+    add(o.end);add(o.toolEnd);add(o.end+shifted);
+    for(const l of o.labor||[]){add(l.end);add(l.end+shifted);}
+   }
+   occupiedPoints.set(occupiedKey,boundaries);
+  }
+  for(const n of occupiedPoints.get(occupiedKey))points.add(n);
   for(const s of stops)if(s.resource===id&&s.end>=day*1440&&s.end<(day+1)*1440)points.add(Math.max(lower,s.end));
+  const resourceBusy=busyByResource.get(id)||[],crewBusy=busyByCrew.get(crewId)||[];
   for(const x of [...points].sort((a,b)=>a-b)){
+   if(x>latestCandidate){rejected|=blockers.wait;break;}
    if(x<lower||x>=Math.min(limit,(day+1)*1440))continue;
-   const previous=busy.filter(o=>o.resource===id&&o.end<=x&&o.productId).sort((a,b)=>b.end-a.end||String(a.taskId).localeCompare(String(b.taskId)))[0];
-   let clean=null,cleaning=0;if(previous){clean=rows(d,'换型清洗').find(c=>c['设备组编号']===route['设备组编号']&&c['前产品编号']===previous.productId&&c['后产品编号']===route['成品编号']);if(!clean)throw Error('缺少有向清洗规则：'+route['设备组编号']+'/'+previous.productId+'/'+route['成品编号']);cleaning=integer(clean['清洗分钟'],'清洗');}
-   const at=x+cleaning,until=at+duration;if(until>limit||Math.floor(at/1440)!==day)continue;
-   const semi=d.urgentWorkspace?.semiTasks.filter(t=>t.orderId===orderId&&t.routeStepId===route['路线工序编号'])||[];
-   if(semi.length&&!semi.some(t=>t.machine===id&&t.crew===crewId&&t.quantity===batch&&t.end-t.start===duration&&at>=t.start))continue;
+   const previous=resourceBusy.filter(o=>o.end<=x&&o.productId).sort((a,b)=>b.end-a.end||String(a.taskId).localeCompare(String(b.taskId)))[0];
+   let clean=null,cleaning=0;if(previous){clean=cleaningRules.find(c=>c['设备组编号']===route['设备组编号']&&c['前产品编号']===previous.productId&&c['后产品编号']===route['成品编号']);if(!clean)throw Error('缺少有向清洗规则：'+route['设备组编号']+'/'+previous.productId+'/'+route['成品编号']);cleaning=integer(clean['清洗分钟'],'清洗');}
+   const at=x+cleaning,until=at+duration;
+   if(until>limit||Math.floor(at/1440)!==day){rejected|=until>limit?blockers.window:blockers.cleaning;continue;}
+   if(semi.length&&!semi.some(t=>t.machine===id&&t.crew===crewId&&t.quantity===batch&&t.end-t.start===duration&&at>=t.start)){rejected|=blockers.protected;continue;}
    // WIP and material-delayed operations use the actual previous task finish,
    // rather than resetting the waiting clock to the new material-ready time.
-   if(predecessor&&predecessor.routeStepId!==route['路线工序编号']&&at-predecessor.endMinute>integer(route['最大等待分钟'],'最大等待'))continue;
+   if(at>latestStart){rejected|=blockers.wait;if(cleaning)rejected|=blockers.cleaning;continue;}
    // A gap insertion must preserve an already reserved successor's directed
    // cleaning. Do not silently change its predecessor without rescheduling it.
-   const successor=busy.filter(o=>o.resource===id&&o.productId&&o.start>=until).sort((a,b)=>a.start-b.start||String(a.taskId).localeCompare(String(b.taskId)))[0];
+   const successor=resourceBusy.filter(o=>o.productId&&o.start>=until).sort((a,b)=>a.start-b.start||String(a.taskId).localeCompare(String(b.taskId)))[0];
    if(successor){
-    const boundary=successor.cleaning?.start??successor.start,prior=busy.filter(o=>o.resource===id&&o.productId&&o.end<=boundary).sort((a,b)=>b.end-a.end||String(a.taskId).localeCompare(String(b.taskId)))[0];
+    const boundary=successor.cleaning?.start??successor.start,prior=resourceBusy.filter(o=>o.productId&&o.end<=boundary).sort((a,b)=>b.end-a.end||String(a.taskId).localeCompare(String(b.taskId)))[0];
     if(until<=boundary&&(!prior||until>=prior.end)){
-     const nextRule=rows(d,'换型清洗').find(c=>c['设备组编号']===route['设备组编号']&&c['前产品编号']===route['成品编号']&&c['后产品编号']===successor.productId);
-     if(!nextRule||(successor.cleaning?(successor.cleaning.rule!==nextRule['清洗规则编号']||successor.cleaning.crew!==crewId||successor.cleaning.end-successor.cleaning.start!==Number(nextRule['清洗分钟'])):Number(nextRule['清洗分钟'])!==0))continue;
+     const nextRule=cleaningRules.find(c=>c['设备组编号']===route['设备组编号']&&c['前产品编号']===route['成品编号']&&c['后产品编号']===successor.productId);
+     if(!nextRule||(successor.cleaning?(successor.cleaning.rule!==nextRule['清洗规则编号']||successor.cleaning.crew!==crewId||successor.cleaning.end-successor.cleaning.start!==Number(nextRule['清洗分钟'])):Number(nextRule['清洗分钟'])!==0)){
+      rejected|=blockers.cleaning;continue;
+     }
     }
    }
    const job={start:at,end:until},physical={start:x,end:until};
-   if(stops.some(s=>s.resource===id&&overlap(s,physical)))continue;
-   if(resource['生产日历方式']==='工厂班次'&&!inShifts(x,until))continue;
-   if(route['允许跨班连续']==='否'&&!allShifts.some(s=>s.start<=x&&until<=s.end))continue;
+   if(stops.some(s=>s.resource===id&&overlap(s,physical))){rejected|=blockers.stop;continue;}
+   if(resource['生产日历方式']==='工厂班次'&&!inShifts(x,until)||
+      route['允许跨班连续']==='否'&&!allShifts.some(s=>s.start<=x&&until<=s.end)){
+    rejected|=blockers.shift;continue;
+   }
    const labor=laborSegments(route,at,until),cleanCrew=previous?.crew,cleanPeople=Number(clean?.['清洗人数']||0);
-   if(labor.some(l=>!inShifts(l.start,l.end))||cleaning&&!inShifts(x,at))continue;
-   const same=busy.filter(o=>o.resource===id&&overlap(o,physical));
-   if(weightSharedResource(resource)){if(eventPeak([...same.map(o=>({...o,amount:o.quantity})),{...physical,amount:batch}],x,until)>Number(resource['同时占位上限千克']))continue;}
-   else if(same.length)continue;
-   const peopleAt=busy.filter(o=>o.crew===crewId).flatMap(o=>(o.labor||[{start:o.start,end:o.end}]).map(l=>({...l,amount:o.people})));
-   if(!crewLoadFits(d,crew,[...peopleAt,...labor.map(l=>({...l,amount:people})),...(cleaning&&cleanCrew===crewId?[{start:x,end:at,amount:cleanPeople}]:[])],x,until))continue;
-   if(cleaning&&cleanCrew!==crewId){const pc=rows(d,'班组资源').find(c=>c['班组编号']===cleanCrew);if(!pc||!crewLoadFits(d,pc,[...busy.filter(o=>o.crew===cleanCrew).flatMap(o=>(o.labor||[{start:o.start,end:o.end}]).map(l=>({...l,amount:o.people}))),{start:x,end:at,amount:cleanPeople}],x,at))continue;}
-   const toolEnd=until+integer(route['工装后延释放分钟'],'工装释放'),tools=pool.filter(t=>Number(resources.find(r=>r['资源编号']===t)?.['单次批量上限千克'])*count>=batch&&!busy.some(o=>o.tools?.includes(t)&&overlap({start:at,end:toolEnd},{start:o.start,end:o.toolEnd??o.end}))).slice(0,count);
-   if(tools.length<count)continue;
+   if(labor.some(l=>!inShifts(l.start,l.end))||cleaning&&!inShifts(x,at)){rejected|=blockers.shift;continue;}
+   const same=resourceBusy.filter(o=>overlap(o,physical));
+   if(weightSharedResource(resource)){if(eventPeak([...same.map(o=>({...o,amount:o.quantity})),{...physical,amount:batch}],x,until)>Number(resource['同时占位上限千克'])){rejected|=blockers.equipment;continue;}}
+   else if(same.length){rejected|=blockers.equipment;continue;}
+   const peopleAt=crewBusy.flatMap(o=>(o.labor||[{start:o.start,end:o.end}]).filter(l=>l.start<until&&l.end>x).map(l=>({...l,amount:o.people})));
+   if(!crewLoadFits(d,crew,[...peopleAt,...labor.map(l=>({...l,amount:people})),...(cleaning&&cleanCrew===crewId?[{start:x,end:at,amount:cleanPeople}]:[])],x,until)){rejected|=blockers.crew;continue;}
+   if(cleaning&&cleanCrew!==crewId){const pc=rows(d,'班组资源').find(c=>c['班组编号']===cleanCrew);if(!pc||!crewLoadFits(d,pc,[...(busyByCrew.get(cleanCrew)||[]).flatMap(o=>(o.labor||[{start:o.start,end:o.end}]).map(l=>({...l,amount:o.people}))),{start:x,end:at,amount:cleanPeople}],x,at)){rejected|=blockers.crew;continue;}}
+   const toolEnd=until+integer(route['工装后延释放分钟'],'工装释放'),tools=[];
+   for(const id of pool){
+    if(tools.length===count)break;
+    if(toolCaps.get(id)*count>=batch&&!(busyByTool.get(id)||[]).some(o=>at<(o.toolEnd??o.end)&&o.start<toolEnd))tools.push(id);
+   }
+   if(tools.length<count){rejected|=blockers.tools;continue;}
    const regularMinutes=unionMinutes(allShifts.filter(s=>!s.overtime),x,until);
-   if((d.urgentWorkspace?.strategy==='overtime'||d.scenarioConditions?.overtime.length)&&regularMinutes<until-x&&!extra.some(o=>o.start<=x&&until<=o.end&&o.people>=people&&(!cleaning||cleanCrew===crewId&&o.people>=cleanPeople)&&tools.every(t=>o.tools.includes(t))))continue;
-   if(semi.length&&!semi.some(t=>t.machine===id&&t.quantity===batch&&JSON.stringify(t.tools)===JSON.stringify(tools)))continue;
+   if((d.urgentWorkspace?.strategy==='overtime'||d.scenarioConditions?.overtime.length)&&regularMinutes<until-x&&!extra.some(o=>o.start<=x&&until<=o.end&&o.people>=people&&(!cleaning||cleanCrew===crewId&&o.people>=cleanPeople)&&tools.every(t=>o.tools.includes(t)))){rejected|=blockers.shift;continue;}
+   if(semi.length&&!semi.some(t=>t.machine===id&&t.quantity===batch&&JSON.stringify(t.tools)===JSON.stringify(tools))){rejected|=blockers.protected;continue;}
    return {start:at/1440,end:until/1440,resource:id,crew:crewId,people,tools,quantity:batch,key,route,labor,toolEnd,productId:route['成品编号'],cleaning:cleaning?{start:x,end:at,resource:id,crew:cleanCrew,people:cleanPeople,quantity:0,rule:clean['清洗规则编号'],source:{sheet:'换型清洗',row:clean._row}}:null};
   }
  }
+ if(diagnostic)Object.assign(diagnostic,{blockers:Object.keys(blockers).filter(key=>rejected&blockers[key]),
+  ...(Number.isFinite(latestStart)?{predecessorEndMinute:predecessorEnd,latestStartMinute:latestStart}:{}),earliestMinute:lower});
  return null;
 }

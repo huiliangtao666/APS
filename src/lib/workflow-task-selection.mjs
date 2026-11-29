@@ -1,5 +1,10 @@
 export const workflowSourceKey=({datasetId,version,parameterRevision=0,parameterScope='dataset',startDay})=>JSON.stringify({datasetId,version,parameterRevision,parameterScope,startDay});
-export const workflowContextKey=({datasetId,version,parameterRevision=0,parameterScope='dataset',selection})=>JSON.stringify({datasetId,version,parameterRevision,parameterScope,selection:{...selection,...(selection.demandIds?{demandIds:[...selection.demandIds].sort()}:{} )}});
+export const workflowContextKey=({datasetId,version,parameterRevision=0,parameterScope='dataset',selection})=>{
+ const {startDay,endDay,currentDay,currentMinute,demandIds}=selection;
+ return JSON.stringify({datasetId,version,parameterRevision,parameterScope,selection:{
+  startDay,endDay,currentDay,currentMinute,demandIds:demandIds?.toSorted()
+ }});
+};
 export function workflowTaskSelection(rows,selection){
  const eligible=rows.filter(r=>r['需求日']!==''&&r['需求日']!=null&&Number.isInteger(Number(r['需求日']))&&Number(r['需求日'])>=selection.startDay&&Number(r['需求日'])<selection.endDay);
  const selectedIds=selection.demandIds??eligible.map(r=>r['需求编号']),ids=new Set(selectedIds),eligibleIds=new Set(eligible.map(r=>r['需求编号']));

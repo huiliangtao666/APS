@@ -9,7 +9,7 @@ export function selectionDataset(data,selection){
  if(!selection||!data.parameterPrecedence)return data;
  // Build a read-only dependency view first. Only the selected result is
  // detached; discarded rows never require an intermediate full workbook copy.
- const d={...data,tables:{...data.tables}},mapping=d.mapping||{},demands=rows(d,'每日需求').filter(r=>(d.dailyContext||Number(r['需求日'])>=selection.startDay)&&Number(r['需求日'])<selection.endDay&&(!selection.demandIds||selection.demandIds.includes(r['需求编号'])));
+ const d={...data,tables:{...data.tables}},mapping=d.mapping||{},demands=rows(d,'每日需求').filter(r=>Number(r['需求日'])>=selection.startDay&&Number(r['需求日'])<selection.endDay&&(!selection.demandIds||selection.demandIds.includes(r['需求编号'])));
  const materials=new Set(demands.map(r=>r['成品编号'])),wips=new Set(),resourceIds=new Set(),crewIds=new Set(),toolTypes=new Set(),routeIds=new Set(),bomIds=new Set();
  const routes=[...rows(d,'工艺路线'),...(mapping.sfRoutes||[])],resources=[...rows(d,'设备与工装'),...(mapping.resources||[]).map(r=>({'资源编号':r.id,'资源组编号':r.group}))];
  let changed=true;
@@ -41,6 +41,7 @@ export function selectionDataset(data,selection){
   '设备与工装':rows(d,'设备与工装').filter(r=>resourceIds.has(r['资源编号'])),
   '班组资源':rows(d,'班组资源').filter(r=>crewIds.has(r['班组编号'])),
   '供应商与供货条件':rows(d,'供应商与供货条件').filter(r=>supplierIds.has(r['供货关系编号'])),
+  '制造执行记录':rows(d,'制造执行记录').filter(r=>visibleMaterials.has(r['物料编号'])),
   '期初库存':inventory,'库区库位':rows(d,'库区库位').filter(r=>locationIds.has(r['库位编号'])),
   '既有采购在途':rows(d,'既有采购在途').filter(r=>materials.has(r['物料编号'])),
   '期初在制':rows(d,'期初在制').filter(r=>wips.has(r['在制批次编号'])),

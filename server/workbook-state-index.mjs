@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import {Tokenizer,TokenParser} from '@streamparser/json';
 import {copyReportSource} from './query-reports/source-copy.mjs';
 import {workbookReadMetadata,workbookRunSummary} from './workbook-read-metadata.mjs';
@@ -162,12 +161,9 @@ export function createWorkbookStateIndex(file){
       fs.writeFileSync(output,chunk.subarray(0,count));at+=count;}};
      for(const piece of pieces){copyTo(piece.at);fs.writeFileSync(output,piece.bytes);}
      copyTo(current.size);
-     fs.fsyncSync(output);
     }finally{fs.closeSync(output);}
     if(stat(file)!==current.identity)throw Error('Workbook state changed during assistant save');
     fs.renameSync(tmp,file);
-    const parent=fs.openSync(path.dirname(file),'r');
-    try{fs.fsyncSync(parent);}finally{fs.closeSync(parent);}
    }finally{fs.closeSync(input);}
    index={identity:stat(file),datasets:current.datasets,records,arrays,rootEnd:shifted(current.rootEnd,true),size:shifted(current.size),cache:new Map(),bytes:0};
   },
@@ -203,7 +199,7 @@ export function writeWorkbookState(tmp,state){
    if(insertionKeys.has(key))arrays.set(key,{start:arrayStart,end:at,count:value.length});
    append(']');if(indexedKeys.has(key))records.set(key,entries);
   }
-  rootEnd=at;append('}');flush();fs.fsyncSync(fd);
+  rootEnd=at;append('}');flush();
  }finally{fs.closeSync(fd);}
  return {datasets:copyReportSource(state.datasets),records,arrays,rootEnd,size:at};
 }

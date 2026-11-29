@@ -3,6 +3,8 @@ import {projectMinuteInputs,minuteMode,minuteIssues} from './workbook-minute.mjs
 import {applyParameters,parameterIssues,scopeOf,blockedParameter} from './parameter-contract.mjs';
 import {validateBomRelations} from './workbook-relation-validation.mjs';
 import {createHash} from 'node:crypto';
+import {stockQuality,materialNumber} from '../src/lib/material-status.mjs';
+import {PRODUCTION_EXECUTION_TABLE,productionExecutionProblems} from './workbook-production-execution.mjs';
 import fs from 'node:fs';
 export const workbookSchema=JSON.parse(fs.readFileSync(new URL('./workbook-schema.json',import.meta.url),'utf8'));
 export const hash=sourceHash;
@@ -40,12 +42,12 @@ export function refreshDerived(d,atDay=0) {
  const assignFinite=(r,k,v)=>{if(Number.isFinite(v))r[k]=String(v);else delete r[k];};
  const customers=index(d,'客户与交付','客户编号');
  for(const r of rows(d,'每日需求')){const m=materials.get(r['成品编号']),c=customers.get(r['客户编号']);if(!m||!c)continue;r['每箱净重千克']=m['每箱净重千克'];assignFinite(r,'需求千克',Number(r['需求箱数'])*Number(m['每箱净重千克']));assignFinite(r,'最早到货日',Number(r['需求日'])-Number(c['允许提前天数']));assignFinite(r,'最晚到货日',Number(r['需求日'])+Number(c['允许延后天数']));assignFinite(r,'按要求日最晚发运日',Number(r['需求日'])-Number(c['运输天数']));assignFinite(r,'到货剩余保质天数',Math.ceil(Number(m['保质天数'])*Number(c['到货剩余保质比例'])));}
- for(const r of rows(d,'期初库存'))r['期初可用量']=String(inventoryAmount(r,0));
+ for(const r of rows(d,'期初库存')){const available=inventoryAmount(r,0);r['期初可用量']=available===null?'':String(available);}
  // Transit release is authoritative explicit date; inspection duration is an additional floor.
  for(const r of rows(d,'既有采购在途')){const s=suppliers.get(r['供货关系编号']);r._availableDay=Math.max(Number(r['预计放行日']),Number(r['约定到货日'])+Number(s?.['检验天数']));}
  projectMinuteInputs(d);return d;
 }
-export function inventoryAmount(r,day) {return ['已放行','合格'].includes(r['质量状态'])&&Number(r['放行日'])<=day&&day<Number(r['到期日'])?Math.max(0,Number(r['当前数量'])-Number(r['期初已占用量'])):0;}
+export function inventoryAmount(r,day) {const q=stockQuality(r);if(!q.known)return null;if(!q.qualified)return 0;const quantity=materialNumber(r['当前数量']),reserved=materialNumber(r['期初已占用量']),ready=materialNumber(r['放行日']),expiry=materialNumber(r['到期日']);if([quantity,reserved,ready,expiry].some(v=>v===null)||quantity<0||reserved<0||reserved>quantity)return null;return ready<=day&&day<expiry?quantity-reserved:0;}
 export function validateWorkbook(d,{completeness=true}={}) {
  const issues=[];const add=(t,r,f,m,c)=>issues.push(problem(t,r,f,m,c));
  for(const [t,spec]of Object.entries(workbookSchema.tables)){
@@ -64,6 +66,11 @@ export function validateWorkbook(d,{completeness=true}={}) {
   }
  }
  const mats=index(d,'物料主数据','物料编号'),customers=index(d,'客户与交付','客户编号'),locations=index(d,'库区库位','库位编号'),sup=index(d,'供应商与供货条件','供货关系编号'),resources=index(d,'设备与工装','资源编号');
+ for(const r of rows(d,PRODUCTION_EXECUTION_TABLE)){
+  for(const e of productionExecutionProblems(r))add(PRODUCTION_EXECUTION_TABLE,r,e.field,e.message,'PRODUCTION_EXECUTION_INVALID');
+  const material=mats.get(r['物料编号']);if(!material||material['物料来源']!=='制造')add(PRODUCTION_EXECUTION_TABLE,r,'物料编号','须引用制造物料','PRODUCTION_EXECUTION_INVALID');
+  if(material&&r['数量单位']!==material['基础单位'])add(PRODUCTION_EXECUTION_TABLE,r,'数量单位','执行数量须使用物料基础单位','PRODUCTION_EXECUTION_INVALID');
+ }
  const fk=(t,field,ids)=>{for(const r of rows(d,t))if(!ids.has(r[field]))add(t,r,field,'引用对象不存在：'+r[field],'FOREIGN_KEY');};
  for(const [t,f]of [['物料清单','父项编号'],['物料清单','子项编号'],['单位换算','物料编号'],['每日需求','成品编号'],['期初库存','物料编号'],['既有采购在途','物料编号'],['期初在制','成品编号'],['供应商与供货条件','物料编号']])fk(t,f,mats);
  fk('每日需求','客户编号',customers);fk('期初库存','库位编号',locations);fk('既有采购在途','供货关系编号',sup);fk('停机安排','资源编号',resources);
@@ -88,7 +95,7 @@ export function validateWorkbook(d,{completeness=true}={}) {
  for(const r of rows(d,'停机安排'))if(!minuteMode(d)&&!(Number(r['结束日'])>Number(r['开始日'])))add('停机安排',r,'结束日','结束日须晚于开始日');
  for(const r of rows(d,'每日需求'))if(!Number.isInteger(Number(r['需求日']))||Number(r['需求日'])<1||Number(r['需求日'])>43||!(Number(r['需求箱数'])>0))add('每日需求',r,'需求箱数','本profile需求日须1～43且需求箱数为正');
  for(const t of d.parameterContract?['物料清单']:['配置参数','物料清单'])for(const r of rows(d,t))if(!numeric(r['生效日'])||!numeric(r['失效日'])||!(Number(r['失效日'])>Number(r['生效日'])))add(t,r,'失效日','有效区间须为非空半开区间');
- for(const r of rows(d,'物料主数据'))if(!(d.dailyContext?['千克','个','米']:['千克','个']).includes(r['基础单位']))add('物料主数据',r,'基础单位','本来源profile须使用明确基础单位；每日隔离目标另支持米，不猜测单位换算');
+ for(const r of rows(d,'物料主数据'))if(!['千克','个'].includes(r['基础单位']))add('物料主数据',r,'基础单位','本来源profile只支持食品千克、包装个数，不能猜测换算');
  if(d.parameterContract)issues.push(...parameterIssues(d,{completeness}));
  return completeness?issues:issues.filter(i=>!['FOREIGN_KEY','PARAMETER_OBJECT_UNMAPPED','PARAMETER_REQUIRED'].includes(i.code)&&!((i.code==='INPUT_INVALID')&&String(rows(d,i.sheet).find(r=>r._row===i.row)?.[i.field]??'').trim()===''));
 }
@@ -100,7 +107,7 @@ export function workbookReadiness(d) {
  if((rows(d,'物料清单').length&&!mapping?.feed_mappings?.length)||!mapping?.tool_pools||(rows(d,'期初在制').length&&!mapping?.wip_remaining?.length))issues.push(problem('工艺路线',null,'资源映射','G03业务映射待补：在A2维护投料点/物理池/WIP剩余；不是P参数缺值','G03'));
  if(mapping){
   const ids=new Set();for(const r of mapping.resources||[]){if(ids.has(r.id)||r.line_id!==mapping.line.id||!(Number(r.units)>0))issues.push(problem('设备与工装',null,'资源编号','映射资源重复、数量无效或不属所选单线：'+r.id,'G03'));ids.add(r.id);}
-  for(const b of rows(d,'物料清单')){const fs=(mapping.feed_mappings||[]).filter(f=>f.bom_id===b['用量关系编号']);if(fs.length!==1||!routes.some(r=>r['路线工序编号']===fs[0]?.route_step_id&&r['成品编号']===b['父项编号']))issues.push(problem('物料清单',b,'投料位置','投料关系缺少唯一且适用的路线工序映射','G03'));}
+  for(const b of rows(d,'物料清单')){const fs=(mapping.feed_mappings||[]).filter(f=>f.bom_id===b['用量关系编号']);if(fs.length!==1||!routes.some(r=>r['路线工序编号']===fs[0]?.route_step_id&&r['成品编号']===b['父项编号']))issues.push(problem('物料清单',b,'投料位置',`${b['父项编号']}的投料位置“${b['投料位置']||'未填写'}”${fs.length>1?'存在多条映射':fs.length?'指向已不存在或不属于该父项的工序 '+fs[0].route_step_id:'未对应唯一工序'}；请在数据导入中导入本批配套映射JSON，或核对BOM投料位置与当前父项工艺路线`,'G03'));}
   const toolIds=new Set();for(const [type,pool]of Object.entries(mapping.tool_pools||{}))for(const id of pool){if(toolIds.has(id)||!rows(d,'设备与工装').some(r=>r['资源编号']===id&&r['资源类别']==='工装'))issues.push(problem('设备与工装',null,'资源编号','物理工装重复映射或不存在：'+type+'/'+id,'G03'));toolIds.add(id);}
   for(const w of rows(d,'期初在制')){const ws=(mapping.wip_remaining||[]).filter(s=>s.id===w['在制批次编号']);if(ws.length!==1||!ws[0].remaining_route_steps?.length||!(Number(ws[0].remaining_labor_count)>0))issues.push(problem('期初在制',w,'当前工序编号','WIP剩余工序或有限资源映射缺失','G03'));}
  }
@@ -108,4 +115,4 @@ export function workbookReadiness(d) {
  for(const c of mapping?.capabilities_required||[])if(!supported.includes(c))issues.push(problem('工艺路线',null,'能力范围','必要能力未支持：'+c,'NOT_SUPPORTED'));
  return {ready:issues.length===0,issues,supported,profile:PROFILE};
 }
-export function procurement(gap,s,need,current) {const qty=Number(s['订货倍数'])*Math.ceil(Math.max(gap,Number(s['最小订货量']))/Number(s['订货倍数'])),lead=Number(s['采购导期天数'])+Number(s['检验天数']),theoretical=need-lead,orderDay=Math.max(current,theoretical),availableDay=orderDay+lead;return {quantity:qty,theoreticalOrderDay:theoretical,orderDay,availableDay,lateDays:Math.max(0,availableDay-need)};}
+export function procurement(gap,s,need,current) {const qty=gap<=0?0:Number(s['订货倍数'])*Math.ceil(Math.max(gap,Number(s['最小订货量']))/Number(s['订货倍数'])),lead=Number(s['采购导期天数'])+Number(s['检验天数']),theoretical=need-lead,orderDay=Math.max(current,theoretical),availableDay=orderDay+lead;return {quantity:qty,theoreticalOrderDay:theoretical,orderDay,availableDay,lateDays:Math.max(0,availableDay-need)};}

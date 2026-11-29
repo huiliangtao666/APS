@@ -2,13 +2,14 @@ import {table,ref,keyOf,number,publicValues,dayCalendar,digest,fail} from './con
 import {effectiveBom,expandBom,bomLeads} from './bom.mjs';
 import {capacityRows} from './capacity.mjs';
 import {quantityMath as Q} from '../../src/lib/material-allocation.mjs';
+import {stockQuality,purchaseBalance} from '../../src/lib/material-status.mjs';
 
 export const VIEWS=Object.freeze({
   'bom.materials':'物料与BOM','bom.relations':'用量关系','bom.paths':'提前期路径',
   'demand.daily':'按日需求','demand.details':'需求明细','demand.customers':'客户与交付',
   'inventory.summary':'库存汇总','inventory.batches':'批次明细','inventory.projected':'预计库存','inventory.supply':'在途与在制',
   'capacity.daily':'按日产能','capacity.equipment':'设备能力','capacity.stops':'停机安排','capacity.routes':'工艺与班组',
-  'replenishment.purchase':'采购补料建议','replenishment.net':'缺料净算','replenishment.manufacture':'制造补给建议','replenishment.incoming':'已有采购在途'});
+  'replenishment.purchase':'采购补料建议','replenishment.net':'缺料净算','replenishment.manufacture':'制造补给建议','replenishment.incoming':'采购确认'});
 export const row=(id,values,refs=[],extra={})=>({id,values,refs,...extra});
 export const sourceRow=(t,r,values={},extra={})=>row(t+':'+keyOf(t,r),{...publicValues(r),...values},[ref(t,r)],extra);
 export const sumKnown=values=>{
@@ -58,8 +59,8 @@ export function inventorySummaryRows(rows){
 }
 function batches(s,d,w,scope){return table(d,'期初库存').filter(r=>scope.ids.has(r['物料编号'])).map(r=>{
   const q=number(r['当前数量']),used=number(r['期初已占用量']),release=number(r['放行日']),expiry=number(r['到期日']),snap=number(r['快照日']);
-  const valid=q!==null&&used!==null&&release!==null&&expiry!==null&&snap!==null;
-  const available=!valid?null:['已放行','合格'].includes(r['质量状态'])&&release<=snap&&snap<expiry?Math.max(0,q-used):0;
+  const quality=stockQuality(r),valid=q!==null&&used!==null&&q>=0&&used>=0&&used<=q&&quality.known&&(!quality.qualified||release!==null&&expiry!==null&&snap!==null);
+  const available=!valid?null:quality.qualified&&release<=snap&&snap<expiry?q-used:0;
   const location=table(d,'库区库位').find(l=>l['库位编号']===r['库位编号']);
   return sourceRow('期初库存',r,{materialId:r['物料编号'],unit:r['数量单位']||null,quantity:q,reserved:used,available,
     snapshotDate:dayCalendar(s.identity.dayZero,snap),expiresInWindow:inWindow(expiry,w),...dateFields(r,s,['生产日','入库日','放行日','到期日']),
@@ -70,8 +71,9 @@ function incoming(s,d,w,scope){return table(d,'既有采购在途').filter(r=>sc
   const supply=table(d,'供应商与供货条件').find(x=>x['供货关系编号']===r['供货关系编号']&&x['物料编号']===r['物料编号']);
   const release=number(r['预计放行日']),arrival=number(r['约定到货日']),inspection=number(supply?.['检验天数']);
   const available=release===null||arrival===null||inspection===null?null:Math.max(release,arrival+inspection);
-  return sourceRow('既有采购在途',r,{materialId:r['物料编号'],quantity:number(r['订购数量']),unit:r['数量单位']||null,day:available,availableDate:dayCalendar(s.identity.dayZero,available),
-    ...dateFields(r,s,['下单日','约定到货日','预计放行日']),supplyType:'已有采购在途',physicalStock:false},
+  const balance=purchaseBalance(r);
+  return sourceRow('既有采购在途',r,{materialId:r['物料编号'],quantity:balance.quantity,purchaseConfirmed:balance.confirmed?balance.quantity:0,purchaseInTransit:balance.inTransit,received:balance.received,confirmation:balance.confirmed?'采购确认':'未计入确认供给',balanceBasis:balance.balanceBasis,unit:r['数量单位']||null,day:available,availableDate:dayCalendar(s.identity.dayZero,available),
+    ...dateFields(r,s,['下单日','约定到货日','预计放行日']),supplyType:'采购确认（原既有采购在途）',physicalStock:false},
     {materialIds:[r['物料编号']],refs:[ref('既有采购在途',r),...(supply?[ref('供应商与供货条件',supply)]:[])],notProvided:available===null?['预计可用日期依据']:[]});
 }).filter(r=>r.values.day===null||inWindow(r.values.day,w));}
 function replenishment(s,d,view,w,scope){

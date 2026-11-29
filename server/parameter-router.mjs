@@ -6,7 +6,7 @@ import {parameterTemplate} from './parameter-import.mjs';
 const csv=rows=>'\ufeff'+rows.map(r=>r.map(v=>'"'+String(typeof v==='object'?JSON.stringify(v):v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
 export function registerParameterRoutes(router,ctx){
  const {permission,handle,read,dataset,saveVersion,actorKey}=ctx;
- router.get('/parameters/template',permission('export'),(_req,res)=>res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment('配置参数模板.xlsx').send(parameterWorkbook()));
+ router.get('/parameters/template',permission('export'),(_req,res)=>res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment('参数模版.xlsx').send(parameterWorkbook()));
  router.get('/parameters/catalog',permission('read'),(_req,res)=>res.json({catalog:parameterCatalog,template:parameterTemplate()}));
  router.get('/datasets/:id/parameters',permission('read'),handle((req,res)=>{const d=dataset(read(),req.params.id,req.query.version);if(!d)return res.status(404).json({error:'dataset_not_found'});res.json(req.query.mode==='maintenance'?parameterMaintenanceView(d,req.query,actorKey(req)):parameterView(d,req.query,actorKey(req)));}));
  router.get('/datasets/:id/parameters/history',permission('read'),handle((req,res)=>{const d=dataset(read(),req.params.id,req.query.version);if(!d)return res.status(404).json({error:'dataset_not_found'});res.json(parameterHistory(d,req.query,actorKey(req)));}));

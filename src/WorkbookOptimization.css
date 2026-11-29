@@ -1,0 +1,36 @@
+.optimization-priorities { min-inline-size: 0; display:flex; align-items:center; flex-wrap:wrap; gap:.25rem .8rem; margin:.65rem 0 0; padding:.35rem 0 0; border:0; border-top:1px solid #dce5ed; }
+.optimization-priorities legend { color:#526a7e; font-size:.875rem; padding-inline-end:.4rem; }
+.optimization-priority-fields { display:flex; flex-wrap:wrap; gap:.35rem .7rem; }
+.optimization-priorities small { color:#526a7e; }
+.workbook-scheduling-policy { min-inline-size: 0; margin: .4rem 0; padding: .5rem .65rem; border: 1px solid #dbe3ee; border-radius: 6px; }
+.workbook-scheduling-policy > legend { padding-inline: .35rem; font-weight: 600; }
+.optimization-comparison { display:grid; gap:.35rem; min-inline-size:0; }
+.workbook-workflow .optimization-comparison p { margin-block:.2rem; }
+.optimization-heading { display:flex; gap:.4rem .8rem; align-items:baseline; flex-wrap:wrap; }
+.optimization-heading > span, .optimization-detail header > span { color:#526a7e; font-size:.875rem; }
+.optimization-comparison h3 { margin-block: 0; }
+.optimization-table-scroll { overflow-x: auto; }
+.optimization-table-scroll table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+.optimization-table-scroll :is(th, td) { padding: .4rem .55rem; text-align: left; border-bottom: 1px solid #dce5e9; }
+.optimization-table-scroll thead { background: #f3f6f7; }
+.optimization-search-stat { display: block; margin-top: .25rem; }
+.optimization-recommended { background: #eaf5f4; }
+.optimization-recommended small { color: #146458; }
+.optimization-confirm { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; margin-block: .3rem; }
+.optimization-late-warning { flex-basis: 100%; color: #805017; }
+.optimization-comparison > button { justify-self: start; }
+.optimization-comparison details summary { cursor: pointer; }
+.input-workspace .optimization-algorithm-link { padding:0; border:0; background:none; color:#194e77; font:inherit; text-align:left; text-decoration:underline; text-underline-offset:3px; }
+.input-workspace .optimization-algorithm-link[aria-pressed=true] { text-decoration-thickness:2px; }
+.optimization-detail { min-inline-size:0; padding:.55rem .65rem; margin-top:.3rem; background:#f7fafc; border:1px solid #dbe3ee; border-radius:6px; }
+.optimization-detail header { display:flex; gap:.35rem .75rem; align-items:baseline; flex-wrap:wrap; }
+.optimization-detail :is(h4,h5) { margin:.15rem 0; }
+.optimization-detail-logic { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:.25rem 1rem; margin:.35rem 0; }
+.optimization-detail-logic dt { font-weight:600; }
+.optimization-detail-logic dd { margin:0; }
+.optimization-detail-outcome, .optimization-report { margin-top:.4rem; padding-top:.35rem; border-top:1px solid #dce5ed; }
+.optimization-report :is(ol,ul) { margin:.25rem 0; padding-inline-start:1.35rem; }
+.optimization-report small { color:#526a7e; }
+.optimization-report li small { display:block; }
+.optimization-evidence { margin-block:.25rem; }
+.optimization-comparison input[type="radio"], .optimization-comparison input[type="checkbox"] { width: auto; }

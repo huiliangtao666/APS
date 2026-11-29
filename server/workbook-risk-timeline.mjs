@@ -12,7 +12,9 @@ export function riskTimeline(v,kind,r){
  const evidencePrecision=evidence.timeUnit==='minute'?'minute':'day';
  if(kind==='shortage')event('need','净缺口需料日',r.needDay,'day','gap');
  else if(kind==='allocation')event('feed',r.conditional?'条件供给分配':'供给分配',number(r.feedMinute)!==null?r.feedMinute:r.feedDay,number(r.feedMinute)!==null?'minute':'day',r.conditional?'conditional':'supply');
- else if(kind==='suggestion'){
+ else if(kind==='replenishment'){
+  event('planned','补料计划预计可用（待确认）',r.availableMinute,'minute','conditional');event('expiry','计划补料到期边界',r.expiryMinute,'minute','expiry');out.missing.push('已提交补料计划仅为条件供给，待确认及实际到货放行。');
+ }else if(kind==='suggestion'){
   if(number(r.orderDay)!==null&&number(r.availableDay)!==null&&Number(r.availableDay)>Number(r.orderDay))event('procurement','采购参考周期（未采用）',r.orderDay,'day','reference',r.availableDay);
   else event('order','建议下单（未采用）',r.orderDay,'day','reference');
   event('available','建议可用（未采用）',r.availableDay,'day','reference');event('need','需料净缺口（采购参考）',r.needDay,'day','reference');const need=out.events.find(e=>e.key==='need');if(need)need.quantity=number(r.netGap??r.quantity);

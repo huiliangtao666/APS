@@ -19,16 +19,16 @@ export function urgentMetricGroups(metrics:any){
   {label:'原任务调整',items:[metric('adjusted-started','已开工',a.started,'adjustment',changeMeaning,'已开工调整数 = 已开工任务中实际需要调整剩余工作的原任务编号数。已执行部分与实际耗料保留。',a.started.length>0),metric('adjusted-locked','已锁定',a.locked,'adjustment','统计当前选定结果中已锁定原任务的实际调整数。已锁定任务不可自动调整，正常结果应为0；解锁试算建议单独列出，不计入实际调整数。','已锁定调整数 = 当前结果中缺失或安排变化的已锁定原任务编号数；建议数量不参与此计算。',a.locked.length>0),metric('adjusted-unstarted','未开工',a.unstarted,'adjustment',changeMeaning,'未开工调整数 = 未开工任务中时间、数量、设备、班组或工装发生变化的原任务编号数。')]}
  ];
 }
-export function UrgentResultOverview({run,impact}:{run:any;impact:any}){
+export function UrgentResultOverview({run,impact,actions}:{run:any;impact:any;actions?:React.ReactNode}){
  const [selected,setSelected]=useState<{runId:string;inputHash:string;id:string}>();
  useEffect(()=>setSelected(undefined),[run.id,run.inputHash]);
- if(!impact||impact.runId!==run.id||impact.inputHash!==run.inputHash)return <p role="status">正在读取本次插单结果指标…</p>;
+ if(!impact||impact.runId!==run.id||impact.inputHash!==run.inputHash)return <div className="urgent-result-heading">{actions}<p role="status">正在读取本次插单结果指标…</p></div>;
  const s=impact.summary?.metrics?.contract==='urgent-result-metrics-v2'?impact.summary:buildUrgentResultSummary(impact,{baselineTasks:impact.workspace?.workspace?.baselineTasks,fixedTaskIds:impact.workspace?.workspace?.fixedTaskIds,result:run.result});
  const groups=urgentMetricGroups(s.metrics),metric=selected?.runId===run.id&&selected?.inputHash===run.inputHash?groups.flatMap(g=>g.items).find(m=>m.id===selected?.id):undefined;
  return <section className="urgent-result-overview" aria-label="插单结果关键指标">
- <p className="urgent-result-headline">本次插单 {s.metrics.urgent.length} 笔，已排 {s.metrics.urgent.filter((r:any)=>r.planned).length} 笔；已排须同时满足全部数量与时间要求。点击各指标查看口径、来源及明细。</p>
+ <div className="urgent-result-heading"><p className="urgent-result-headline">本次插单 {s.metrics.urgent.length} 笔，已排 {s.metrics.urgent.filter((r:any)=>r.planned).length} 笔；已排须同时满足全部数量与时间要求。点击各指标查看口径、来源及明细。</p>{actions}</div>
  <div className="urgent-result-metrics">{groups.map(g=><article key={g.label} aria-label={g.label}><span>{g.label}</span><div className="urgent-metric-values">{g.items.map(m=><button key={m.id} type="button" data-metric={m.id} className={m.warning?'urgent-metric-warning':''} aria-haspopup="dialog" aria-label={m.label+' '+metricNumber(m.value)+' '+m.unit+'，查看计算明细'} onClick={()=>setSelected({runId:run.id,inputHash:run.inputHash,id:m.id})}><span>{m.label}</span><strong>{metricNumber(m.value)}<small>{m.unit}</small></strong></button>)}</div></article>)}</div>
- <p className="urgent-step-hint">原任务指基线工序任务，需求按笔、任务按个统计；指标基于本次冻结结果，不随下方筛选和分页改变。</p>
+ <p className="urgent-step-hint">原任务指基线工序任务，需求按笔、任务按个统计；指标基于本次冻结结果，完整排程请点击版本名称查看。</p>
  {metric&&<UrgentMetricDialog key={run.id+metric.id} metric={metric} metrics={s.metrics} run={run} impact={impact} onClose={()=>setSelected(undefined)}/>}
  </section>;
 }

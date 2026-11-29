@@ -8,7 +8,7 @@ const rule={
  independent:'优先取净剩余需求；其次扣除已发运量；没有执行记录时取原始需求量，按工厂发运日汇总。',
  dependent:'取物料需求来源的未完成需料量，按来源需料日汇总；已保存的成功投料分配不重复叠加。',
  demand:'净需求合计＝独立净需求＋相关净需求，同一物料按基础单位汇总。',
- opening:'日初预计余额＝库存快照自由量＋此前累计可用供给－此前累计需求－此前累计失效。',
+ opening:'日初预计余额＝库存可用（快照）＋此前累计可用供给－此前累计需求－此前累计失效。',
  arrival:'采购净未收量按预计到货日汇总；没有收货执行记录时取订购量，到货不等于可用。',
  purchase:'采购数量归入预计放行日与“到货日＋检验天数”较晚的一天；取消、冻结、待检供给不计入。',
  firm:'优先取尚未入库净余量，没有入库执行记录时取预计合格产出，按预计放行日汇总。',
@@ -35,7 +35,7 @@ function components(c,q){
  const {material,date}=context(c,q),at=key=>c.metric(material,key,date);
  if(q.metric==='opening'){
   const basis=c.projection(material,date)?.openingBasis;
-  if(basis)return [...Object.entries({snapshotFree:'库存快照自由量',priorSupply:'此前累计可用供给（加）',priorDemand:'此前累计需求（减）',priorExpiry:'此前累计失效（减）'}).map(([key,label])=>({key,label,value:{value:basis[key],state:'KNOWN',reason:''},condition:rule.opening})),{key:'opening',label:metrics.get('opening'),value:at('opening'),condition:rule.opening}];
+  if(basis)return [...Object.entries({snapshotFree:'库存可用（快照）',priorSupply:'此前累计可用供给（加）',priorDemand:'此前累计需求（减）',priorExpiry:'此前累计失效（减）'}).map(([key,label])=>({key,label,value:{value:basis[key],state:'KNOWN',reason:''},condition:rule.opening})),{key:'opening',label:metrics.get('opening'),value:at('opening'),condition:rule.opening}];
  }
  const keys={demand:['independent','dependent','demand'],opening:['opening'],balance:['opening','purchase','firm','mps','demand','expiry','balance'],shortage:['balance','shortage'],safetyGap:['safety','balance','safetyGap'],safety:['safety']}[q.metric]||[];
  return keys.map(key=>{const value=at(key);return {key,label:metrics.get(key),value:value.state==='NOT_APPLICABLE'?{value:0,state:'KNOWN',reason:''}:value,condition:value.state==='NOT_APPLICABLE'?'该供给类型不适用，公式中按0计':rule[key]};});
@@ -100,7 +100,7 @@ export function mpsDetailExplanation(c,q,rows){
   const values=overview.values;
   const summaries={
    demands:'本物料有 '+rows.filter(r=>r.values.kind==='独立需求').length+' 笔独立需求、'+rows.filter(r=>r.values.kind==='相关需求').length+' 笔相关需料，成功投料分配另列供查阅。',
-   inventory:'本物料有 '+rows.length+' 个库存批次，快照实物为 '+qty(values.snapshotPhysical)+'，扣除占用及资格限制后的自由量为 '+qty(values.snapshotFree)+'。',
+   inventory:'本物料有 '+rows.length+' 个库存批次，库存总数（快照）为 '+qty(values.snapshotPhysical)+'，联合扣除资格限制和已预留后的库存可用为 '+qty(values.snapshotFree)+'。',
    incoming:'本物料共有 '+rows.length+' 条采购在途记录，下列明细分别说明订购、未收、到货和预计可用日期。',
    manufacturing:'本物料有 '+rows.filter(r=>r.values.kind==='既有制造').length+' 条既有制造记录、'+rows.filter(r=>r.values.kind==='新增主计划').length+' 个新增制造批次，两类供给分别计量。',
    suggestions:'本物料有 '+rows.length+' 条补货建议，建议数量供下达参考，不计入正式供给或预计余额。',
@@ -116,5 +116,5 @@ export function mpsDetailExplanation(c,q,rows){
 export function mpsDetailSections(q){
  const labels={opening:'期初库存结转计算',expiry:'到期扣减批次',balance:'期末余额计算',shortage:'需求缺口计算',safetyGap:'安全库存不足计算',safety:'安全库存目标'};
  return {sectionLabel:q.section==='inventory'?'库存快照批次':labels[q.metric]||MPS_TABLES[q.table],
-  supportSections:q.metric==='opening'&&q.section===undefined?[{id:'inventory',label:'库存快照批次',note:'以下批次支撑上方库存快照自由量；当日期初余额还包含此前供需及失效结转，不能直接用快照实物替代。'}]:[]};
+  supportSections:q.metric==='opening'&&q.section===undefined?[{id:'inventory',label:'库存快照批次',note:'以下批次支撑上方库存可用（快照）；当日期初余额还包含此前供需及失效结转，不能直接用库存总数（快照）替代。'}]:[]};
 }

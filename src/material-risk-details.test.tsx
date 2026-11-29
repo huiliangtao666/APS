@@ -13,3 +13,9 @@ test('compact floating card has basic and affected-demand tabs, with missing/ref
  const basic=renderToStaticMarkup(<RiskCardContent data={data} tab="overview" identity={identity} preferenceScope="SYN"/>);assert.ok(basic.includes('未提供'));assert.ok(basic.includes('不是分配结果'));
  const demands=renderToStaticMarkup(<RiskCardContent data={{...data,groups:[{id:'demands',title:'受影响的需求',total:0,records:[]}]}} tab="demands" identity={identity} preferenceScope="SYN"/>);assert.ok(demands.includes('未保存明确关联'));assert.ok(!demands.includes('风险已解除'));
 });
+test('material-level overview uses a single floating page and collapsible supporting groups',()=>{
+ const html=renderToStaticMarkup(<MaterialRiskDetails api={async()=>({})} identity={identity} tableIdentity={identity} query={{view:'E5',materialSummary:true}} fingerprint="Q" node={{...node,id:'material:CORN',recordId:'material:CORN'}} onClose={()=>{}} onDetails={()=>{}} onTask={()=>{}} preferenceScope="SYN"/>);
+ assert.ok(html.includes('aria-modal="false"'));assert.ok(html.includes('物料风险总览与明细'));assert.ok(!html.includes('role="tablist"'));assert.ok(!html.includes('完整明细与来源'));
+ const content=renderToStaticMarkup(<RiskCardContent identity={identity} preferenceScope="SYN" tab="overview" data={{materialSummary:true,summary:'记录缺口12千克，采购建议未采用。',fields:[],groups:[{id:'demands',title:'关联需求',total:0,records:[]}]}}/>);
+ assert.ok(content.includes('记录缺口12千克'));assert.ok(content.includes('<details'));assert.ok(!content.includes('<details open'));
+});

@@ -3,6 +3,9 @@ import {effectiveBom,expandBom,bomLeads} from './query-reports/bom.mjs';
 import {sumKnown} from './query-reports/projections.mjs';
 import {sourceHash} from './query-reports/source-copy.mjs';
 import {createMpsProjection} from './mps-report-projection.mjs';
+import {stockQuality,purchaseBalance} from '../src/lib/material-status.mjs';
+import {materialProduction} from './workbook-material-indicators.mjs';
+import {productionStateFacts} from './workbook-production-states.mjs';
 
 export const MPS_METRICS=[
  ['independent','独立净需求','流量'],['dependent','相关净需求','流量'],['demand','净需求合计','流量'],
@@ -11,7 +14,7 @@ export const MPS_METRICS=[
  ['expiry','预计失效扣减','流量'],['balance','预计期末净余额','时点'],['safety','安全库存目标','时点'],
  ['shortage','需求缺口','时点'],['safetyGap','安全库存不足（含需求缺口）','时点'],
  ['suggestMake','未下达制造补货建议','建议流量'],['suggestBuy','未下达采购补货建议','建议流量']];
-export const MPS_TABLES={demands:'需求',inventory:'库存批次',incoming:'采购在途',manufacturing:'既有制造与主计划',suggestions:'补货建议',parameters:'参数与来源',risks:'风险与覆盖'};
+export const MPS_TABLES={demands:'需求',inventory:'库存批次',incoming:'采购确认',manufacturing:'既有制造与主计划',suggestions:'补货建议',parameters:'参数与来源',risks:'风险与覆盖'};
 export const mpsFail=(code,status=422)=>{throw Object.assign(Error(code),{code,status});};
 export const known=value=>({value,state:'KNOWN',reason:''});
 export const unknown=(reason,state='NOT_PROVIDED')=>({value:null,state,reason});
@@ -74,8 +77,9 @@ export function createMpsReport(v,q={}){
  }
  for(const r of table(d,'期初库存')){
   const qty=number(r['当前数量']),occupied=number(r['期初已占用量']),release=number(r['放行日']),expiry=number(r['到期日']),snap=number(r['快照日']);
-  const qualification=['已放行','合格'].includes(r['质量状态']);
-  const free=qty===null||occupied===null||release===null||expiry===null||snap===null?null:qualification&&release<=snap&&snap<expiry?Math.max(0,qty-occupied):0;
+  const quality=stockQuality(r),qualification=quality.qualified;
+  const amountsKnown=qty!==null&&occupied!==null&&qty>=0&&occupied>=0&&occupied<=qty;
+  const free=!quality.known||!amountsKnown?null:!qualification?0:release===null||expiry===null||snap===null?null:release<=snap&&snap<expiry?qty-occupied:0;
   const reason=occupied===null?'未提供占用数量':occupied!==0?'已扣除来源记录的占用量':'明确零占用';
   const row=add('inventory','stock:'+r['库存批次编号'],r['物料编号'],{quantity:qty,occupied,free,unit:r['数量单位']??null,snapshotDate:at(v,snap),releaseDate:at(v,release),expiryDate:at(v,expiry),quality:r['质量状态']??null,warehouse:r['仓库编号']??null,location:r['库位编号']??null,condition:reason+'；查询起点库存按同源供需逐日推演'},[sources('期初库存',r)],r);
   stocks.push(row);
@@ -87,18 +91,18 @@ export function createMpsReport(v,q={}){
 }
 
 function appendSupply(c){
- const {v,d,p,graph,add,event,dateEvent,sources}=c,seen=new Set();
+ const {v,d,p,graph,details,add,event,dateEvent,sources}=c,seen=new Set();
  for(const r of table(d,'既有采购在途')){
   const id=JSON.stringify([r['采购订单编号'],r['订单行号']]);
   const duplicate=seen.has(id);seen.add(id);
   const s=table(d,'供应商与供货条件').find(s=>s['供货关系编号']===r['供货关系编号']&&s['物料编号']===r['物料编号']);
   const arrival=number(r['约定到货日']),release=number(r['预计放行日']),inspection=number(s?.['检验天数']);
   const available=arrival===null||release===null||inspection===null?null:Math.max(release,arrival+inspection);
-  const net=reportQty(r,'净未收数量','订购数量','已收数量'),cancelled=['作废','取消','冻结','待检'].includes(r['在途状态']);
-  const condition=duplicate?'采购单行身份冲突':cancelled?'来源状态不可作为合格供给':net===null?'采购数量缺失/无效':missing(r['净未收数量'])&&missing(r['已收数量'])?'未提供收货执行记录，按订购数量展示':'按净未收数量展示';
-  const row=add('incoming','po:'+r['在途记录编号'],r['物料编号'],{quantity:net,ordered:number(r['订购数量']),received:number(r['已收数量']),unit:r['数量单位']??null,po:r['采购订单编号'],line:r['订单行号'],supplier:r['供应商编号'],arrivalDate:at(v,arrival),releaseDate:at(v,release),availableDate:at(v,available),inspectionDays:inspection,status:r['在途状态'],condition},[sources('既有采购在途',r),...(s?[sources('供应商与供货条件',s)]:[])],r);
-  dateEvent('arrival',row.materialId,arrival,duplicate?null:cancelled?0:net,row,condition,row.values.unit);
-  dateEvent('purchase',row.materialId,available,duplicate?null:cancelled?0:net,row,condition,row.values.unit);
+  const balance=purchaseBalance(r),net=balance.quantity,cancelled=!balance.eligible;
+  const condition=duplicate?'采购单行身份冲突':!balance.confirmed?balance.reason:net===null?'采购数量缺失/无效':!balance.eligible?balance.reason:balance.balanceBasis;
+  const row=add('incoming','po:'+r['在途记录编号'],r['物料编号'],{quantity:net,ordered:balance.ordered,received:balance.received,purchaseInTransit:balance.inTransit,cancelled:balance.cancelled,unit:r['数量单位']??null,po:r['采购订单编号'],line:r['订单行号'],supplier:r['供应商编号'],arrivalDate:at(v,arrival),releaseDate:at(v,release),availableDate:at(v,available),inspectionDays:inspection,status:r['在途状态'],condition},[sources('既有采购在途',r),...(s?[sources('供应商与供货条件',s)]:[])],r);
+  dateEvent('arrival',row.materialId,arrival,duplicate||net===null?null:cancelled?0:net,row,condition,row.values.unit);
+  dateEvent('purchase',row.materialId,available,duplicate||net===null?null:cancelled?0:net,row,condition,row.values.unit);
  }
  const wips=new Set(table(d,'期初在制').map(r=>r['在制批次编号']));
  for(const r of table(d,'期初在制')){
@@ -134,6 +138,10 @@ function appendSupply(c){
   const row=add('suggestions','reference:'+t+':'+(r['生产建议编号']??r['采购建议编号']),r['物料编号'],{kind,quantity:number(r[quantity]),unit:r['数量单位']??null,needDate:at(v,r['需求日']??r['生产需料日']),orderDate:at(v,r['建议下单日']??r['本版最早可开工日']),completionDate:kind==='制造'?at(v,r[day]):null,availableDate:at(v,available),arrivalDate:at(v,r['预计到货日']),MOQ:number(r['最小订货量']),multiple:number(r['订货倍数']),status:r['单据状态']??'输入参考',condition:'按来源建议量展示，不计入正式供给；制造可用日按完工加检验提前期'},[sources(t,r)],r);
   if(!['已下达','已转正式','已采用','取消','作废'].includes(r['单据状态']))dateEvent(metric,row.materialId,available,row.values.quantity,row,'建议数量或可用日期未提供',row.values.unit);
  }
+ const stateView={...v,input:d,run:p?v.run:{result:{tasks:[],findings:[]}}},states=new Map();
+ const stage=id=>{if(!states.has(id)){const u=graph.materials.get(id)?.['基础单位'];states.set(id,productionStateFacts(stateView,id,u,materialProduction(stateView,id,u)));}return states.get(id);};
+ for(const record of table(d,'制造执行记录'))if(!details.manufacturing.some(r=>r.materialId===record['物料编号']&&(r.id==='wip:'+record['制造批次编号']||r.values.productionId===record['制造批次编号'])))add('manufacturing','execution:'+record['制造批次编号'],record['物料编号'],{kind:'制造执行事实',productionId:record['制造批次编号'],quantity:null,unit:record['数量单位'],condition:'只展示执行状态，不独立增加预计库存或供给'},[sources('制造执行记录',record)],record);
+ for(const r of details.manufacturing){const id=r.values.productionId??r.id.split(':').slice(1).join(':'),f=stage(r.materialId).facts.find(f=>f.id===id);if(f)Object.assign(r.values,{productionPending:f.unstarted,inProduction:f.inProgress,qualifiedOutput:f.qualified,actualCompleted:f.completed,productionBasis:f.basis+(f.qualityEvidence!=='-'?'；质检依据 '+f.qualityEvidence:'')+(f.issues.length?'；'+f.issues.join('；'):'')});const record=table(d,'制造执行记录').find(x=>x['制造批次编号']===id&&x['物料编号']===r.materialId);if(record&&!r.refs.some(x=>x.table==='制造执行记录'))r.refs.push(sources('制造执行记录',record));}
  for(const [i,f]of (p?.findings||[]).entries())add('risks','finding:'+i,f.materialId??null,{kind:f.code,need:f.need??null,task:f.taskId??null,message:f.message,condition:'过程风险；不能以日末总量替代分钟/客户资格检查'},[{collection:'findings',index:i}],f);
  for(const [i,s]of (p?.shortages||[]).entries())add('risks','shortage:'+i,s.materialId,{kind:'冻结未满足需求',quantity:number(s.quantity),unit:s.unit??null,needDate:at(v,s.needDay),need:s.need,condition:'原运行缺口证据，不是PAB派生缺口'},[{collection:'shortages',index:i}],s);
 }
@@ -221,7 +229,7 @@ function finishReport(c){
  let roots=all.filter(r=>[r.id,r.values.name].some(x=>String(x??'').toLowerCase().includes(queryText.toLowerCase()))&&Object.entries(filters).every(([k,s])=>mpsSelected(s,k==='materialId'?r.id:r.values[k]))).map(r=>r.id);
  const scope=expandBom(graph,roots,q.includeBom===true);
  const filtered=all.filter(r=>scope.ids.has(r.id)).map(r=>({...r,values:{...r.values,bomRoots:[...(scope.rootsById.get(r.id)||[])]}}));
- const queryFingerprint=sourceHash({identity:v.identity,quantityPolicy:'source-daily-v1',from:c.from,to:c.to,q:queryText,filters,includeBom:q.includeBom===true});
+ const queryFingerprint=sourceHash({identity:v.identity,quantityPolicy:'source-daily-v3-production-states',from:c.from,to:c.to,q:queryText,filters,includeBom:q.includeBom===true});
  return {...c,all,records:filtered,scope,days,metric,projection,queryFingerprint,coverage,reference:c.reference,
   meta:{identity:v.identity,fromDate:c.from,toDateInclusive:c.to,dataMeaning:c.reference,runStatus:v.run?.status??'未选择运行',runWindow:v.run?.selection??null,generatedAt:v.run?.completedAt??v.run?.createdAt??d.createdAt??null,sourceFiles:v.sources?.sourceFiles??[],formulaStatus:'SOURCE_QUANTITY_PROJECTION',quantityBasis:'优先净余或扣执行量；未提供执行记录时直接展示原始需求、订购量及预计合格产出',ATP:'本期不提供',forecast:'本期不提供',cost:'不作成本优化',permissions:'权限测试OUT_OF_SCOPE_BY_USER；既有控制保持',note:'预计余额按来源数量推演；时点余额不按天合计；不跨SKU或异单位合计；建议不进入基准供给。'}};
 }

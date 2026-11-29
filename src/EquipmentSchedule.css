@@ -65,3 +65,5 @@
 .demand-gantt .demand-due,.demand-due-key{color:#d97706}
 .demand-gantt .demand-arrival,.demand-arrival-key{color:#15803d}
 .demand-gantt .demand-empty{position:absolute;left:6px;top:50%;transform:translateY(-50%);max-width:calc(100% - 18px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px;border:0;background:#ffffffd9;color:#8c6133;font-size:10px;line-height:18px;z-index:2}
+
+.equipment-schedule .equipment-plan-version{white-space:nowrap;color:#215c73;padding:3px 7px;background:#e8f3f8;border:1px solid #c9dfe9;border-radius:4px;font-size:12px}

@@ -64,12 +64,13 @@ export function previewUrgent(buffer,base,p,{fileName,effectiveTime,mapping={},h
 export function executionLedger(base,body,previous,window=base.conditions){
  if(base.timeUnit==='day')return dayExecutionLedger(base,body,previous,window);
  const observationMinute=instantMinute(body.observationTime,base.minuteOrigin),tasks=base.tasks||[],byId=new Map(tasks.map(t=>[t.id,t]));
+ const sourceResultHash=hash(base),priorTasks=new Map((previous?.tasks||[]).map(f=>[f.id,f])),priorAllocations=new Map((previous?.allocations||[]).map(f=>[f.index,f]));
  if(observationMinute<window.startDay*1440||observationMinute>=window.endDay*1440||previous&&observationMinute<previous.observationMinute)throw urgentError('URGENT_FACT_TIME','观察时刻须在窗口内且不能倒退');
  if(!Array.isArray(body.tasks)||body.tasks.length!==tasks.length||new Set(body.tasks.map(f=>f.id)).size!==tasks.length)throw urgentError('URGENT_FACT_INCOMPLETE','每个原任务必须有唯一、明确的执行/锁定记录');
  const dispositionIssue=taskDispositionIssue(tasks,body.tasks);if(dispositionIssue){const {code,message,...detail}=dispositionIssue;throw urgentError(code,message,detail);}
  const facts=[];
  for(const f of body.tasks){const t=byId.get(f.id);
-  const old=previous?.tasks.find(x=>x.id===f.id),start=f.startMinute??t.start,end=f.endMinute??t.end,quantity=f.quantity??t.quantity;
+  const old=priorTasks.get(f.id),start=f.startMinute??t.start,end=f.endMinute??t.end,quantity=f.quantity??t.quantity;
   if(![start,end].every(Number.isSafeInteger)||end<=start||typeof quantity!=='number'||!Number.isFinite(quantity)||quantity<=0||quantity>t.quantity)throw urgentError('URGENT_FACT_VALUE','事实须有合法整数分钟和不超原批量的合格数量 '+f.id);
   const laborIntervals=f.laborIntervals??t.laborIntervals,toolEndMinute=f.toolEndMinute??t.toolEndMinute;
   if(!Array.isArray(laborIntervals)||laborIntervals.some(l=>![l.start,l.end].every(Number.isSafeInteger)||l.start<start||l.end>end||l.end<l.start)||!Number.isSafeInteger(toolEndMinute)||toolEndMinute<end)throw urgentError('URGENT_FACT_OCCUPANCY','人员参与及工装释放须与实际时刻一致 '+f.id);
@@ -87,9 +88,11 @@ export function executionLedger(base,body,previous,window=base.conditions){
  if(Object.keys(completed).some(id=>!base.demandResults.some(r=>r.id===id)))throw urgentError('URGENT_COMPLETED_INVALID','已完成量含未知需求');
  const allocationFacts=body.allocations||((facts.every(f=>f.status==='not_started')&&Object.values(completed).every(q=>q===0))?(base.allocations||[]).map((a,index)=>({index,sourceHash:hash(a),quantity:0,kind:'none',feedMinute:a.feedMinute})):null);
  if(!Array.isArray(allocationFacts)||allocationFacts.length!==(base.allocations||[]).length||new Set(allocationFacts.map(f=>f.index)).size!==allocationFacts.length)throw urgentError('URGENT_CONSUMPTION_FACT_MISSING','须逐条明确实际耗料/锁定供给，0也须确认；不能从计划按比例猜测');
- for(const f of allocationFacts){const a=base.allocations[f.index];if(a&&f.sourceResultHash===hash(base)&&!f.sourceHash)f.sourceHash=hash(a);const old=previous?.allocations?.find(x=>x.index===f.index);if(!a||f.sourceHash!==hash(a)||!['none','consumed','locked'].includes(f.kind)||typeof f.quantity!=='number'||!Number.isFinite(f.quantity)||f.quantity<0||f.quantity>a.quantity||!Number.isSafeInteger(f.feedMinute)||f.quantity>0&&f.kind==='none'||f.kind==='consumed'&&f.feedMinute>observationMinute)throw urgentError('URGENT_CONSUMPTION_FACT_INVALID','实际耗料/锁定量、时点或来源不合法');
+ const deliveredByDemand=new Map(),wantedProducts=new Map(base.demandResults.map(r=>[r.id,r.productId]));
+ for(const f of allocationFacts){const a=base.allocations[f.index],sourceHash=a&&hash(a);if(sourceHash&&!f.sourceHash&&f.sourceResultHash===sourceResultHash)f.sourceHash=sourceHash;const old=priorAllocations.get(f.index);if(!a||f.sourceHash!==sourceHash||!['none','consumed','locked'].includes(f.kind)||typeof f.quantity!=='number'||!Number.isFinite(f.quantity)||f.quantity<0||f.quantity>a.quantity||!Number.isSafeInteger(f.feedMinute)||f.quantity>0&&f.kind==='none'||f.kind==='consumed'&&f.feedMinute>observationMinute)throw urgentError('URGENT_CONSUMPTION_FACT_INVALID','实际耗料/锁定量、时点或来源不合法');
   if(old&&old.quantity>0&&(f.quantity<old.quantity||old.kind==='consumed'&&(f.kind!=='consumed'||f.feedMinute!==old.feedMinute)))throw urgentError('URGENT_CONSUMPTION_REGRESSION','已耗/锁定供给不可释放或回填库存');
+  if(f.kind==='consumed'&&a.consumer===a.need&&wantedProducts.get(a.need)===a.materialId)deliveredByDemand.set(a.need,(deliveredByDemand.get(a.need)||0)+f.quantity);
  }
- for(const r of base.demandResults){const delivered=allocationFacts.filter(f=>{const a=base.allocations[f.index];return f.kind==='consumed'&&a.consumer===r.id&&a.need===r.id&&a.materialId===r.productId;}).reduce((n,f)=>n+f.quantity,0);if(Math.abs(delivered-completed[r.id])>1e-6)throw urgentError('URGENT_COMPLETION_ALLOCATION','已完成交付量必须与明确耗用的成品供给一致 '+r.id);}
- return {observationMinute,tasks:facts,allocations:structuredClone(allocationFacts),completed:structuredClone(completed),sourceResultHash:hash(base)};
+ for(const r of base.demandResults)if(Math.abs((deliveredByDemand.get(r.id)||0)-completed[r.id])>1e-6)throw urgentError('URGENT_COMPLETION_ALLOCATION','已完成交付量必须与明确耗用的成品供给一致 '+r.id);
+ return {observationMinute,tasks:facts,allocations:structuredClone(allocationFacts),completed:structuredClone(completed),sourceResultHash};
 }

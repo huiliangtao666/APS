@@ -2,6 +2,7 @@ import {dayScenarioInput} from './scenario-compare-day.mjs';
 import {hash,rows,refreshDerived,workbookSchema} from './workbook-model.mjs';
 import {scopeOf} from './parameter-contract.mjs';
 import {minuteMode,shiftWindows,overlap} from './workbook-minute.mjs';
+import {applyScheduleCapacity} from './schedule-capacity-input.mjs';
 export const SC_CONTRACT='CR-SCENARIO-COMPARE-20261105:R1';
 export const KPI_DEFINITION='scenario-kpi:delivery-coverage-lineage:v1';
 export function scError(code,message,field,status=422){return Object.assign(new Error(message),{code:'SC_'+code,status,field});}
@@ -19,12 +20,17 @@ export function validateCompareConfig(value){
 export function scenarioInput(base,conditions,selection,observationMinute){
  if(!minuteMode(base))return dayScenarioInput(base,conditions,selection,observationMinute);
  if(!Array.isArray(conditions))fail('条件','条件须为明确列表；空列表为同条件对照');
- const d=structuredClone(base),overtime=structuredClone(base.scenarioConditions?.overtime||[]),personnel=structuredClone(base.scenarioConditions?.personnel||[]),changes=structuredClone(base.scenarioConditions?.changes||[]).map(c=>({...c,origin:'baseline'})),keys=new Set(changes.map(c=>c.id));
+ let d=structuredClone(base);
+ const overtime=structuredClone(base.scenarioConditions?.overtime||[]),personnel=structuredClone(base.scenarioConditions?.personnel||[]),changes=structuredClone(base.scenarioConditions?.changes||[]).map(c=>({...c,origin:'baseline'})),keys=new Set(changes.map(c=>c.id));
  for(const original of conditions){
   if(!original||typeof original!=='object')fail('条件','条件格式错误');
   const c=structuredClone(original),id=text(c.id,'条件编号');if(keys.has(id))fail('条件编号','条件编号重复');keys.add(id);
   text(c.source,'变更依据');text(c.object,'对象编号');
   if(c.withdrawn===true){changes.push({...c,status:'withdrawn'});continue;}
+  if(c.type==='capacity'){
+   const applied=applyScheduleCapacity(d,c,selection);d=applied.input;
+   changes.push({...c,parameterChanges:applied.changes});continue;
+  }
   const common={id,type:c.type,object:c.object,source:c.source,unit:c.unit,before:c.before,after:c.after};
   if(c.type==='arrival'){
    if(c.unit!=='日')fail(id+'.unit','预计到料延期按日历天维护');

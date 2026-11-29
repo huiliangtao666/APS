@@ -12,7 +12,6 @@ const block=(summary,findings=[])=>({state:'blocked',summary,findings,recommenda
 const overlapsTargets=(task,targets)=>(task.demandIds||[task.orderId]).some(id=>targets.has(id));
 const executionLinked=(ctx,run)=>ctx.readUrgentPlans().some(item=>item.headRunId===run.id);
 export function assistantPlanProtection(ctx,run,input){
- if(input.dailyContext)return '这份计划属于日排程工作台，请通过日排程流程调整。';
  if(run.planRevision||executionLinked(ctx,run)||input.urgentOrder||input.urgentWorkspace)return '这份计划关联执行事实，请通过插单流程调整。';
 }
 
@@ -90,9 +89,6 @@ export async function executeAssistantPlan(ctx,job,reply){
  const order=[...new Set([...instructions.priorityDemandIds,...instructions.keepDeliveryDemandIds,...byId.keys()])];
  const candidate=await solve(ctx,input,base,order);
  if(!candidate)return block('本次未取得可用候选方案，可稍后重试。',reply.findings);
- const lateLimit=base.selection.maxLateDays;
- if(Number.isInteger(lateLimit)&&candidate.demandResults.some(demand=>demand.status==='scheduled'&&demand.lateDays>lateLimit))
-  return block('候选方案超过所选排程允许的逾期上限，已保留原结果。');
  const coverage=optimizationCoverageIssues(input,base.selection,candidate),checked=verifyWorkbookPlan(input,candidate);
  if(coverage.length||checked.status!=='pass'||checked.notChecked?.length)return block('候选方案未通过独立校验，原计划仍可使用。');
  const results=new Map(candidate.demandResults.map(r=>[r.id,r]));

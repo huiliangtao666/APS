@@ -242,7 +242,7 @@ def solve_workbook(payload, cp_model, ortools):
             model.add(q == demand['remaining']).only_enforce_if(on)
         at = var(did + ':ship', hi)
         model.add(at >= max(lo, demand['earliest'])).only_enforce_if(on)
-        model.add(at < hi).only_enforce_if(on)
+        model.add(at < demand.get("latestShipExclusive", hi)).only_enforce_if(on)
         model.add(at == lo).only_enforce_if(on.negated())
         model.add_hint(q, demand['remaining'])
         demand_vars[did] = {'quantity': q, 'present': on, 'feed': at}
