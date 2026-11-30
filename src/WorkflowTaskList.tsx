@@ -10,7 +10,7 @@ export function WorkflowTaskList({api,datasetId,version,parameterRevision,scope,
  const sourceKey=workflowSourceKey({datasetId,version,parameterRevision,parameterScope:scope,startDay:selection.startDay});
  useEffect(()=>{
   let live=true;setError('');setData(undefined);onSource(undefined);
-  const params=new URLSearchParams({version:String(version),parameterRevision:String(parameterRevision),scope,startDay:String(selection.startDay)});
+  const params=new URLSearchParams({version:String(version),parameterRevision:String(parameterRevision),scope,startDay:String(selection.startDay),view:'workbench'});
   api('/workbooks/datasets/'+encodeURIComponent(datasetId)+'/scheduling-tasks?'+params).then(result=>{
    if(!live)return;
    if(result.datasetId!==datasetId||result.version!==version||result.parameterRevision!==parameterRevision||result.scope!==scope||result.startDay!==selection.startDay||!result.fingerprint||!Array.isArray(result.rows)||result.rows.length!==result.total)throw Error('需求清单来源已变化或不完整，请刷新后重新确认。');
@@ -37,7 +37,7 @@ export function WorkflowTaskList({api,datasetId,version,parameterRevision,scope,
    <div className="workflow-task-toolbar"><span>显示 {filtered.length?offset+1:0}–{Math.min(offset+100,filtered.length)} / {filtered.length} 笔</span><button disabled={!offset} onClick={()=>setPage(Math.max(0,page-1))}>上一页需求</button><button disabled={offset+100>=filtered.length} onClick={()=>setPage(page+1)}>下一页需求</button></div>
    {chosen.problems.map(p=><p key={p} role="status">{p}</p>)}
    <button className="primary" disabled={disabled||chosen.problems.length>0||confirmed} onClick={()=>onConfirm(chosen.selectedIds,data.fingerprint)}>{confirmed?'已确认本次任务清单':'确认本次任务清单'}</button>
-   <span className="workflow-confirm-state" role="status">{confirmed?'已确认；可进入第二步执行排程。':'请核对需求后确认；调整日期、选择或数据后需重新确认。'}</span>
+   <span className="workflow-confirm-state" role="status">{confirmed?'已确认。可以直接在第 2 步换策略重跑。':'请核对需求后确认。需求、日期或来源变化时重新确认。'}</span>
   </>}
  </div>;
 }

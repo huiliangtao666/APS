@@ -1,11 +1,6 @@
 import {useId,useRef,useState} from 'react';
+import {workbookLibraryTime} from './WorkbookLibrary';
 import type {QueryApi} from './QueryReportsTypes';
-
-function workbookLibraryTime(value:string){
- const date=new Date(value);if(!Number.isFinite(date.getTime()))return value||'时间未记录';
- const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Singapore',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',second:'2-digit'}).formatToParts(date).map(p=>[p.type,p.value]));
- return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`+':'+parts.second;
-}
 
 const modifier={manual:'用户手工',assistant:'AI助手',capacity:'瓶颈分析'};
 type Entry={id:string;at:string;source:keyof typeof modifier};
@@ -41,7 +36,7 @@ export function WorkbookChangeHistory({runId,label,api}:{runId:string;label:stri
    {!!changes.length&&<table className="workbook-history-list" aria-label="排程修改记录">
     <thead><tr><th scope="col">修改时间</th><th scope="col">修改人</th><th scope="col">操作</th></tr></thead>
     <tbody>{changes.map(change=><tr key={change.id}>
-     <td><time dateTime={change.at}>{workbookLibraryTime(change.at)}</time></td>
+     <td><time dateTime={change.at}>{workbookLibraryTime(change.at,true)}</time></td>
      <td>{modifier[change.source]||'未记录'}</td>
      <td><button type="button" aria-pressed={selected===change.id} onClick={()=>void load(change.id)}>查看明细</button></td>
     </tr>)}</tbody>

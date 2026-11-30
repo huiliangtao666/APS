@@ -1,17 +1,19 @@
 import {hash,rows,workbookSchema,refreshDerived} from './workbook-model.mjs';
 import {scopeFor,tagParameterSources,sourceRole,precedenceVersion,applyParameters,parameterSpec,objectKey,parameterDimension} from './parameter-contract.mjs';
 import {supplyReadiness} from './workbook-supply.mjs';
+import {reconcileWorkbookMapping} from './workbook-mapping.mjs';
+import {validateSchedulingPolicy} from './workbook-scheduling-policy.mjs';
 
 // The new cards are strict. Omitted kind retains the legacy mixed-workbook API.
 export function importBinding(body,{id,expectedVersion,exists,actor}) {
  const importKind=body.importKind;
  if(importKind===undefined)return {mode:body.adoptParameters===true?'dataset':'candidate',scope:'dataset'};
- if(!['business','parameter','mixed'].includes(importKind))return {error:'import_kind_invalid',status:422};
+ if(!['business','minute-business','parameter','mixed'].includes(importKind))return {error:'import_kind_invalid',status:422};
  // Parameter-first import creates an isolated parameter-only version; readiness remains blocked until B arrives.
  if(body.expectedVersion!==expectedVersion)return {error:'preview_stale',status:409,actualVersion:expectedVersion};
  const mode=body.mode||'candidate',scope=body.scope||'dataset';
  if(!['candidate','dataset'].includes(mode)||scope!=='dataset')return {error:'bulk_trial_not_supported',status:422};
- if(importKind==='business'&&body.adoptParameters===true)return {error:'business_parameter_adoption_requires_parameter_card',status:422};
+ if(['business','minute-business'].includes(importKind)&&body.adoptParameters===true)return {error:'business_parameter_adoption_requires_parameter_card',status:422};
  if((mode==='dataset')!==(body.adoptParameters===true))return {error:'adoption_mode_mismatch',status:422};
  if(!['keep','replace'].includes(body.overlayResolution||'keep'))return {error:'overlay_resolution_invalid',status:422};
  return {overlayResolution:body.overlayResolution||'keep',importKind:importKind==='mixed'?undefined:importKind,requestedKind:importKind,targetId:id,mode,scope,owner:actor};
@@ -35,7 +37,7 @@ export function prepareBusinessImport(incoming,old,copyValue=structuredClone) {
  d.parameterContract='CR-PARAM-UI-20261101:r1';
  d.sourceFiles=[{kind:'business',fileHash:d.fileHash},...(old?.sourceFiles||[]).filter(p=>p.kind!=='business')];
  compileBusinessBindings(d);
- if(!old)return d;
+ if(!old)return reconcileWorkbookMapping(d);
  const previous=tagParameterSources(structuredClone(old));
  for(const k of ['parameterBaseline','parameterRevision','parameterChangeLog','parameterContract','parameterCandidates','parameterDefinitions','parameterCandidateDefinitions','parameterCategories','parameterAnnotations','parameterCounts','parameterClassification','parameterSources','parameterTrials','parameterPending','bomLossProfiles'])if(previous[k]!==undefined)d[k]=structuredClone(previous[k]);
  // The new B level always comes from this workbook. Preserve only P/EDIT, so
@@ -51,7 +53,7 @@ export function prepareBusinessImport(incoming,old,copyValue=structuredClone) {
   if(resolved!==p._dimension){p._dimensionBinding={relative:p._dimension,businessFileHash:d.fileHash};p._dimension=resolved;}
  }
  d.checkedAt=null;d.checksInvalidated=true;
- return d;
+ return reconcileWorkbookMapping(d);
 }
 // Compile approved object/field semantics before preserving the B fallback. Raw
 // formulas and position bindings remain unchanged for provenance. A stale row
@@ -101,7 +103,8 @@ export function cloneForParameters(data) {
 }
 export function checkSelection(data,body,actor) {
  const d=cloneForParameters(data),selection=body.selection||{},scope=scopeFor(d,body.parameterScope,actor);
- if(Object.keys(selection).some(k=>!['startDay','endDay','currentDay','currentMinute','demandIds'].includes(k)))throw Error('运行选择包含未知字段');
+ if(Object.keys(selection).some(k=>!['startDay','endDay','currentDay','currentMinute','demandIds','maxLateDays','allowDemandMerge','allowShiftBackfill'].includes(k)))throw Error('运行选择包含未知字段');
+ validateSchedulingPolicy(d,selection);
  const {startDay:start,endDay:end,currentDay:current}=selection;
  if(![start,end,current].every(Number.isInteger)||start<current||current<0||end<=start||end>44)throw Error('日窗口无效');
  d.parameterContext={scope,effectiveDay:start};refreshDerived(d,start);
@@ -114,5 +117,6 @@ export function checkSelection(data,body,actor) {
 
 export function validateImportType(parsed,kind){
  if(kind==='parameter'&&!parsed.parameterWorkbook||kind==='business'&&parsed.parameterWorkbook)throw Error('文件类型与独立导入卡不符，请选择正确入口');
+ if(kind==='minute-business'&&(parsed.parameterWorkbook||parsed.productionContract!=='workbook-minute-v2'))throw Error('请选择 APS-MEAT-202611-V2.0 分钟版业务工作簿');
  if(kind==='parameter'&&rows(parsed,'配置参数').some(p=>p['作用范围']&&p['作用范围']!=='dataset'))throw Error('批量trial导入未开放，请使用数据集候选/采用或逐项试算维护');
 }

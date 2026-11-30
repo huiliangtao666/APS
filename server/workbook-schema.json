@@ -1930,7 +1930,8 @@
           "type": "小数",
           "unit": "本行单位",
           "rule": "输入字段；按同版本合同维护",
-          "derived": false
+          "derived": false,
+          "meaning": "库存总数：本快照在库实物，含受限和已预留部分。"
         },
         {
           "name": "数量单位",
@@ -1944,7 +1945,8 @@
           "type": "文字",
           "unit": "无",
           "rule": "输入字段；按同版本合同维护",
-          "derived": false
+          "derived": false,
+          "meaning": "质量合格/合格、已放行、待质检/待检、质检中、已冻结/冻结、不合格。质量合格不是库存可用；质检中尚无独立进度操作，原始来源状态可维护。"
         },
         {
           "name": "生产日",
@@ -1979,7 +1981,8 @@
           "type": "整数",
           "unit": "本行单位",
           "rule": "输入字段；按同版本合同维护",
-          "derived": false
+          "derived": false,
+          "meaning": "期初已预留数量；不含本运行后来新分配，不因预留扣库存总数。"
         },
         {
           "name": "期初可用量",
@@ -2022,6 +2025,30 @@
           "unit": "",
           "meaning": "V2来源字段；按同版本参数/配套表采用",
           "optional": true
+        },
+        {
+          "name": "库存冻结状态",
+          "type": "文本",
+          "unit": "",
+          "meaning": "未冻结/已冻结/已解除；与质量结论独立。整批字段，不代替尚未实现的部分冻结凭证。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "放行状态",
+          "type": "文本",
+          "unit": "",
+          "meaning": "已放行/待放行/禁止放行/无需独立放行；是否库存可用还须检查放行日、效期及预留。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "制造批次编号",
+          "type": "文字",
+          "unit": "",
+          "meaning": "可选的实际制造来源批次，用于关联制造执行记录；库存仅代表当前实物余量，不等于累计已生产量。",
+          "optional": true,
+          "derived": false
         }
       ]
     },
@@ -2133,7 +2160,8 @@
           "type": "文字",
           "unit": "无",
           "rule": "输入字段；按同版本合同维护",
-          "derived": false
+          "derived": false,
+          "meaning": "采购确认包含已确认未发货及采购在途；明确确认状态才纳入。原始值保留，已收货/取消/草稿等不作为确认未收供给。"
         },
         {
           "name": "下单日期",
@@ -2162,6 +2190,54 @@
           "unit": "",
           "meaning": "V2来源字段；按同版本参数/配套表采用",
           "optional": true
+        },
+        {
+          "name": "已收数量",
+          "type": "数值",
+          "unit": "本行数量单位",
+          "meaning": "采购行累计实际收货，扣收货冲销；留空表示未提供，不推造为0。供应商退货另记，不自动重开采购。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "已取消未执行数量",
+          "type": "数值",
+          "unit": "本行数量单位",
+          "meaning": "经确认取消且尚未收货的数量；不允许冲掉已收货事实。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "净未收数量",
+          "type": "数值",
+          "unit": "本行数量单位",
+          "meaning": "明确采购确认余额；若同时维护订购、实收及取消，必须守恒。采购在途是其中子集。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "已发货数量",
+          "type": "数值",
+          "unit": "本行数量单位",
+          "meaning": "供应商累计实际发运数量；与已收数量配对后计算采购在途，不能仅凭已确认状态推定已发货。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "质量状态",
+          "type": "文本",
+          "unit": "",
+          "meaning": "质量合格/合格、已放行、待质检/待检、质检中、已冻结/冻结、不合格。质量合格不是库存可用；质检中尚无独立进度操作，原始来源状态可维护。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "库存冻结状态",
+          "type": "文本",
+          "unit": "",
+          "meaning": "未冻结/已冻结/已解除；冻结和采购确认分别判断。",
+          "optional": true,
+          "derived": false
         }
       ]
     },
@@ -3713,6 +3789,117 @@
           "unit": "",
           "meaning": "V2来源字段；按同版本参数/配套表采用",
           "optional": true
+        }
+      ]
+    },
+    "制造执行记录": {
+      "kind": "输入",
+      "key": "制造批次编号",
+      "optional": true,
+      "fields": [
+        {
+          "name": "制造批次编号",
+          "type": "文字",
+          "unit": "",
+          "meaning": "对应冻结任务的productionId或在制批次编号；同批只维护一条累计快照。",
+          "optional": false,
+          "derived": false
+        },
+        {
+          "name": "物料编号",
+          "type": "文字",
+          "unit": "",
+          "meaning": "本批制造的物料；须使用主数据中的制造物料。",
+          "optional": false,
+          "derived": false
+        },
+        {
+          "name": "数量单位",
+          "type": "文字",
+          "unit": "",
+          "meaning": "采用物料基础单位，不能猜测换算。",
+          "optional": false,
+          "derived": false
+        },
+        {
+          "name": "需求编号",
+          "type": "文字",
+          "unit": "",
+          "meaning": "可选的所属需求，无法归属时保持物料口径。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "计划确认状态",
+          "type": "文字",
+          "unit": "",
+          "meaning": "已确认/待确认/已取消；冻结排程已有任务或期初在制也构成确认依据。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "计划数量",
+          "type": "小数",
+          "unit": "本行数量单位",
+          "meaning": "本批总计划产出，包含未开工、已开工及已完工部分。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "实际已开工数量",
+          "type": "小数",
+          "unit": "本行数量单位",
+          "meaning": "累计已实际开工的产出基准量，包含已完工部分；不按计划日期或完成比例自动推定。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "实际完工数量",
+          "type": "小数",
+          "unit": "本行数量单位",
+          "meaning": "累计末道工序实际完工量，包含尚未通过质检部分；不得大于累计已开工量。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "质检合格数量",
+          "type": "小数",
+          "unit": "本行数量单位",
+          "meaning": "累计最终完工且通过适用质检的合格产出，不等于入库或可用库存；须同时提供完工与开工数量。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "质检依据编号",
+          "type": "文字",
+          "unit": "",
+          "meaning": "质检报告/免检批准等依据，保持原凭证编号；数量仍须明确填写。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "实际开工日",
+          "type": "整数",
+          "unit": "",
+          "meaning": "已发生的开工日序；日期本身不产生开工数量。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "实际完工日",
+          "type": "整数",
+          "unit": "",
+          "meaning": "已发生的末道完工日序；不替代质量结论。",
+          "optional": true,
+          "derived": false
+        },
+        {
+          "name": "预计完工日",
+          "type": "整数",
+          "unit": "",
+          "meaning": "未完成部分的预计完工日序；仅影响日期展示，不产生实际完工或已生产量。",
+          "optional": true,
+          "derived": false
         }
       ]
     }

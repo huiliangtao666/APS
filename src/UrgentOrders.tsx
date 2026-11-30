@@ -9,7 +9,7 @@ import {UrgentConfirmedImports} from './UrgentConfirmedImports';
 import {UrgentImportNotes,UrgentImportDemand} from './UrgentImportNotes';
 import {UrgentImportRevisionSummary} from './UrgentImportRevisionSummary';
 import {UrgentImportMapping,type UrgentMappingConfig} from './UrgentImportMapping';
-import {UrgentResultOverview} from './UrgentResultOverview';
+import {UrgentRunSummary} from './UrgentRunSummary';
 import {UrgentTaskEditor} from './UrgentTaskEditor';
 import {editUrgentTaskFootprint} from './lib/urgent-task-editor.mjs';
 import {UrgentFactsReview} from './UrgentFactsReview';
@@ -19,15 +19,14 @@ import {UrgentBaselineNotice} from './UrgentBaselineNotice';
 import {urgentRunEligibility,urgentFactTime,urgentFactMinute} from './lib/urgent-run-eligibility.mjs';
 import {SolverChoice,type SolverSelection} from './SolverChoice';
 import {WorkspaceRecords,type UrgentDraftGuard} from './UrgentWorkspaceControls';
-import {WorkbookRunView} from './WorkbookRunView';
 import {UrgentQueue} from './UrgentQueue';
 import {UrgentFlowStep} from './UrgentFlowStep';
 import {appPath} from './app-path';
 import {workbookDate,workbookDay} from './lib/workbook-dates';
 import './UrgentOrders.css';
 type Api=(path:string,body?:object)=>Promise<any>;
-type Props={active?:boolean;onGuard?:(g:UrgentDraftGuard)=>void;onParameters?:()=>void;onWorkflow?:()=>void;api:Api;datasetId:string;run:any;canWrite:boolean;canExport:boolean;onRun:(r:any)=>void;onRefresh:()=>Promise<void>;parameterRevision:number;version:number};
-export function UrgentOrders({api,datasetId,run,canWrite,canExport,onRun,onRefresh,version,active=true,onGuard,onWorkflow}:Props){
+type Props={active?:boolean;onGuard?:(g:UrgentDraftGuard)=>void;onParameters?:()=>void;onWorkflow?:()=>void;onOpenResult?:(id:string)=>void;api:Api;datasetId:string;run:any;canWrite:boolean;canExport:boolean;onRun:(r:any)=>void;onRefresh:()=>Promise<void>;parameterRevision:number;version:number};
+export function UrgentOrders({api,datasetId,run,canWrite,canExport,onRun,onRefresh,version,active=true,onGuard,onWorkflow,onOpenResult}:Props){
  const [p,setP]=useState<any>(),[base,setBase]=useState<any>(()=>urgentRunEligibility(run).eligible?run:undefined),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
  const [initial]=useState(()=>initialUrgentFacts(run)),[observation,setObservation]=useState(()=>urgentFactTime(run?.result?.timeUnit==='day'?run?.selection?.currentDay:run?.selection?.currentMinute??run?.selection?.currentDay*1440,run));
  const [facts,setFacts]=useState<Record<string,string>>(initial.statuses),[completed,setCompleted]=useState<Record<string,string>>(initial.completed),[footprints,setFootprints]=useState<Record<string,any>>(initial.footprints),[allocationFacts,setAllocationFacts]=useState<Record<number,any>>(initial.allocations);
@@ -116,7 +115,7 @@ export function UrgentOrders({api,datasetId,run,canWrite,canExport,onRun,onRefre
  const scheduleProblems=[...(!p?['请先确认当前生产计划任务。']:[]),...(factsDirty?['任务状态或数量已修改，请重新确认当前任务。']:[]),...(uploadDirty?['请先确认导入或放弃本次导入。']:[]),...(p&&!p.batches.some((b:any)=>b.status!=='withdrawn')?['请导入插单并确认导入。']:[])];
  async function schedule(){
   if(scheduleProblems.length)throw Error(scheduleProblems.join('；'));
-  const next=await scheduleUrgentFlow(api,p,strategy,solverSelection);setP(next.plan);setStrategy(initialUrgentStrategy(next.plan));setPolicyDirty(false);setImpact(undefined);onRun(next.run);await onRefresh();setMessage('已启动插单排程，完成后默认显示需求交付结果。');
+  const next=await scheduleUrgentFlow(api,p,strategy,solverSelection);setP(next.plan);setStrategy(initialUrgentStrategy(next.plan));setPolicyDirty(false);setImpact(undefined);onRun(next.run);await onRefresh();setMessage('已启动插单排程，完成后在第5步查看汇总，点击版本名称打开完整排程。');
  }
  function updateStrategy(patch:object){setStrategy({...strategy,...patch});setPolicyDirty(true);}
  const queue=urgentQueue(base?.result,p,draft),protectedCount=Object.values(facts).filter(s=>s==='completed'||s==='locked').length;
@@ -152,7 +151,7 @@ export function UrgentOrders({api,datasetId,run,canWrite,canExport,onRun,onRefre
   {canWrite&&scheduleProblems.length>0&&<p className="urgent-step-hint" role="status">{scheduleProblems.join(' ')}</p>}
   {resultIsCurrent&&isCalculating&&<p role="status">正在生成排程结果… <button disabled={!writable||run.status==='cancelling'} onClick={()=>act(async()=>{await api(path+'/runs/'+run.id+'/cancel',{});onRun(await api('/workbooks/runs/'+run.id));})}>取消本次计算</button></p>}
   </UrgentFlowStep>
-  <UrgentFlowStep ref={resultsSection} number={5} title="插单排程结果" className="urgent-flow-results" open={stepOpen[4]} onToggle={()=>toggleStep(5)}>{resultIsCurrent?<>{(importChanged||impact?.staleness?.stale)&&<p role="alert">插单清单或排程条件已更新；下方是更新前的冻结结果。请重新执行插单排程，更新指标、交付日期和对原任务的影响。</p>}<UrgentResultOverview run={run} impact={impact}/><WorkbookRunView key={run.id} initialView="E2" run={run} api={api} canExport={canExport} canWrite={writable&&!factsDirty&&!uploadDirty&&!policyDirty} onRun={onRun}/></>:<p className="urgent-step-hint">完成前 4 步并执行插单排程后，这里显示结果，默认打开“需求交付”。</p>}</UrgentFlowStep>
+  <UrgentFlowStep ref={resultsSection} number={5} title="插单排程结果" className="urgent-flow-results" open={stepOpen[4]} onToggle={()=>toggleStep(5)}>{resultIsCurrent?<>{(importChanged||impact?.staleness?.stale)&&<p role="alert">插单清单或排程条件已更新；下方是更新前的冻结结果。请重新执行插单排程，更新指标、交付日期和对原任务的影响。</p>}<UrgentRunSummary run={run} impact={impact} busy={busy||loading} onOpenResult={onOpenResult}/></>:<p className="urgent-step-hint">完成前 4 步并执行插单排程后，这里显示汇总指标；点击生成的版本名称，可前往“排程结果”查看完整排程。</p>}</UrgentFlowStep>
  </section>;
 
 }

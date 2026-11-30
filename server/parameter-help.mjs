@@ -12,7 +12,7 @@ export function parameterHelp(c,s,context={}){
  let bounds=options.length?'从下拉框选择；不使用0、1代替选项。':input?.type==='number'?
   [s.integer?'整数':'可填写小数',s.min!==null&&s.min!==undefined?`${s.inclusive?'≥':'>'}${s.min}`:'',s.max!==undefined?`≤${s.max}`:'',s.unit?`单位：${s.unit}`:'按页面所列单位'].filter(Boolean).join('；'):
   `${c['类型与单位']||'按来源结构填写'}；${c['规则与边界']||'对象引用及单位必须明确'}`;
- if(cp==='CP093')bounds+='；最小等待不得大于最大等待。';
+ if(cp==='CP093')bounds+='；最小等待不得大于最大等待；最大等待天数为0时，实际允许4小时（240分钟），含边界。';
  if(cp==='CP066')bounds+='；最低温度不得高于最高温度。';
  if(input?.type==='number'&&(c['最小值']||c['最大值']))bounds+='；目录补充边界：'+[c['最小值']&&'下限 '+c['最小值'],c['最大值']&&'上限 '+c['最大值']].filter(Boolean).join('，');
  const inactive=minuteNames.has(field)&&context.productionContract!=='workbook-minute-v2';

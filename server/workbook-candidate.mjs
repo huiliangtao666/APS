@@ -1,4 +1,12 @@
 import {hash} from './workbook-model.mjs';
+export function assignCapacityPlanRevision(p,r,version,{scope='plan',actor}={}){
+ if(r.planRevision)return r.planRevision;
+ const previous=(p.planVersions||[]).filter(v=>v.runId!==r.id&&v.planRevision?.baseVersion===r.version).map(v=>v.planRevision.number);
+ const number=Math.max(0,...previous)+1;
+ const revision={contract:'workbook-plan-change-v1',baseVersion:r.version,number,label:'V'+r.version+' CR'+number,planId:p.id,rootRunId:p.baseRunId,previousRunId:version.previousRunId,runId:r.id,scope,reason:'产能参数调整生效',at:version.at,actor};
+ r.planRevision=revision;version.planRevision={...revision};p.currentPlanRevision={...revision};
+ return revision;
+}
 // Shared explicit plan-version operation. Callers must first establish current
 // input/facts/condition identity and independently verify the frozen candidate.
 export function appendWorkbookPlanVersion(p,r,d,identity){

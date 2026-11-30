@@ -1,0 +1,14 @@
+import type {CSSProperties} from 'react';
+import {chartFieldLayout,type ChartField} from './EquipmentChartControls';
+import {materialHelp} from './lib/material-status.mjs';
+export type MaterialMetric='overview'|'demand'|'replenishmentQty'|'netReplenishment'|'purchaseUnconfirmed'|'stockTotal'|'stockAvailable'|'transit'|'pending'|'production'|'inProduction'|'produced'|'risk';
+export const materialIndicatorColumns:ChartField[]=[{key:'material',label:'物料编号/名称',fixed:true,width:128,multiline:true},{key:'demand',label:'需求数量',width:80,multiline:true},{key:'stock',label:'期初库存',width:152,multiline:true},{key:'transit',label:'待补货/在途',width:112,multiline:true},{key:'production',label:'待生产/生产中',width:144,multiline:true},{key:'replenishmentQty',label:'净补货',width:152,multiline:true},{key:'riskAdvice',label:'风险与建议',width:220,wrap:true}];
+const pairs:Record<string,{metrics:MaterialMetric[];labels:string[]}>= {stock:{metrics:['stockAvailable','stockTotal'],labels:['期初库存可用','期初库存总数']},transit:{metrics:['purchaseUnconfirmed','transit'],labels:['已下订单未确认','已下订单已确认未收']},production:{metrics:['production','inProduction'],labels:['待生产','生产中']},replenishmentQty:{metrics:['netReplenishment','replenishmentQty'],labels:['净补货数量','建议补货数量']}};
+// Keep the year once for ranges within that year; full original dates remain in the tooltip.
+export function materialMetricLine(line:string){return line.replace(/(\d{4})-(\d{2}-\d{2}) — (\d{4})-(\d{2}-\d{2})/g,(_,year,first,lastYear,last)=>year===lastYear?`${year}-${first}～${last}`:`${year}-${first}～${lastYear}-${last}`);}
+export function MaterialRiskMetricCells({values,visible,height,onOpen}:{values:Record<string,unknown>;visible:string[];height:number;onOpen:(metric:MaterialMetric)=>void}){
+ return <>{chartFieldLayout(materialIndicatorColumns,visible).fields.map((c,index)=>{const text=String(values[c.key]??'-'),metric:MaterialMetric=c.key==='material'?'overview':c.key==='riskAdvice'?'risk':c.key as MaterialMetric;
+ return <div key={c.key} data-chart-field={c.key} className={'chart-field-cell material-indicator-cell'+(index===0?' chart-field-id':'')+(c.wrap?' material-indicator-risk':'')} style={{height} as CSSProperties}>
+ {pairs[c.key]?<div className="material-metric-pair">{text.split(' / ').map((line,i)=><span key={i} className="material-metric-part">{i>0&&<span aria-hidden="true" className="material-metric-divider">/</span>}<button type="button" onClick={()=>onOpen(pairs[c.key].metrics[i]||metric)} aria-label={`物料 ${values.materialId}，${pairs[c.key].labels[i]}，查看计算说明`} title={line+'\n'+(materialHelp[pairs[c.key].metrics[i]]||'')}>{line}</button></span>)}</div>:<button type="button" onClick={()=>onOpen(metric)} aria-label={`物料 ${values.materialId}，${c.label}，查看计算说明`} title={text+(materialHelp[c.key]?'\n'+materialHelp[c.key]:'')} className={c.wrap?'chart-field-explanation':'chart-field-lines'}>{text.split('\n').map((line,i)=><span key={i}>{materialMetricLine(line)}</span>)}</button>}
+ </div>;})}</>;
+}

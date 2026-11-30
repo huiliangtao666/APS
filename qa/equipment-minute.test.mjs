@@ -80,6 +80,21 @@ function equipmentExample(){
 }
 const equipmentQuery=(view,extra={})=>({view,fromDate:'2026-11-01',toDateInclusive:'2026-11-01',pageSize:100,sort:'id',direction:'asc',...extra});
 
+test('hourly chart calendar uses the frozen effective factory shifts and includes recorded overtime',()=>{
+ const v=equipmentExample();
+ v.input.tables['工厂日历'].push({'日序':'3','生产班次数':'0'},{'日序':'4','生产班次数':'0'},{'日序':'5','生产班次数':'1'});
+ v.input.effectiveParameters.values[1].value=720;
+ v.input.effectiveParameters.values[2].value=780;
+ v.input.scenarioConditions={overtime:[{start:6240,end:6360}]};
+ const hours=equipmentDomain.catalog(v).workingHours;
+ assert.deepEqual(hours[1],[{start:1920,end:2160}]);
+ assert.deepEqual(hours[2],[{start:3360,end:3600},{start:3660,end:4320}]);
+ assert.deepEqual(hours[3],[]);
+ assert.deepEqual(hours[4],[{start:6240,end:6360}]);
+ assert.equal(hours[5],undefined);
+ v.run.result.timeUnit='day';
+ assert.equal(equipmentDomain.catalog(v).workingHours[1],undefined);
+});
 test('E1/E2/E3/E4 retain no-task resources, unplanned demand, WIP and distinct load bases',()=>{
  const v=equipmentExample(),e1=equipmentDomain.query(v,equipmentQuery('E1'));
  assert.equal(e1.total,2);assert.equal(e1.records.find(r=>r.id==='EQ2').values.taskCount,0);
@@ -240,6 +255,19 @@ test('E2 timeline retains real component tasks, boundary clipping and empty dema
  const empty=equipmentDomain.detail(v,{query:q,queryFingerprint:page.queryFingerprint,table:'timeline',orderIds:['DE0']});assert.equal(empty.total,0);assert.equal(empty.nextOffset,null);
  assert.equal(hash(v),before);
 });
+test('E2 timeline resolves a merged task from either demand and transmits the physical task once',()=>{
+ const v=equipmentExample(),task=v.run.result.tasks[0];
+ task.demandIds=['DE1','DE0'];
+ const q=equipmentQuery('E2'),page=equipmentDomain.query(v,q);
+ const scope={query:q,queryFingerprint:page.queryFingerprint,table:'timeline'};
+ const both=equipmentDomain.detail(v,{...scope,orderIds:['DE1','DE0']});
+ assert.equal(both.tasks.filter(t=>t.id===task.id).length,1);
+ const related=equipmentDomain.detail(v,{...scope,orderIds:['DE0']});
+ assert.equal(related.total,1);
+ assert.deepEqual(related.tasks[0].demandIds,task.demandIds);
+ const chain=equipmentDomain.detail(v,{...scope,table:'chain',id:'DE0'});
+ assert.ok(chain.records.some(r=>r.id===task.id));
+});
 test('E2 timeline paginates large single-demand chains and rejects hidden, invalid and stale requests',()=>{
  const v=equipmentExample();v.input.mapping.wip_remaining=[];
  const template=v.run.result.tasks[0];v.run.result.tasks=Array.from({length:2101},(_,i)=>({...template,id:'TASK'+i,predecessor:i?'TASK'+(i-1):null}));
@@ -250,6 +278,29 @@ test('E2 timeline paginates large single-demand chains and rejects hidden, inval
  assert.throws(()=>equipmentDomain.detail(v,{query:selected,queryFingerprint:fp,table:'timeline',orderIds:['DE1']}),/RECORD_NOT_FOUND/);
  assert.throws(()=>equipmentDomain.detail(v,{query:q,queryFingerprint:'stale',table:'timeline',orderIds:['DE1']}),/QUERY_CHANGED/);
  assert.throws(()=>equipmentDomain.detail(v,{query:q,queryFingerprint:page.queryFingerprint,table:'timeline',orderIds:['DE1'],offset:-1}),/INVALID_PAGE/);
+});
+
+test('E2 timeline derives both logical 500-row pages from the same filters and sort',()=>{
+ const v=equipmentExample(),input=v.input.tables['每日需求'][0];
+ const demand=v.run.result.demandResults.find(r=>r.status==='scheduled'),task=v.run.result.tasks[0];
+ const ids=Array.from({length:601},(_,index)=>'DE'+String(index).padStart(4,'0'));
+ v.input.tables['每日需求']=ids.map(id=>({...input,'需求编号':id,'需求日':'1'}));
+ v.run.result.demandResults=ids.map(id=>({...demand,id}));
+ v.run.result.tasks=ids.map(id=>({...task,id:'TASK-'+id,orderId:id,predecessor:null}));
+ v.input.mapping.wip_remaining=[];
+ const query=equipmentQuery('E2',{pageSize:500,direction:'desc',filters:{orderId:{mode:'ALL',exclude:[ids[0]]}}});
+ const reversed=ids.slice(1).reverse();
+ for(const offset of [0,500]){
+  const q={...query,offset},page=equipmentDomain.query(v,q),shown=[];
+  let taskOffset=0;
+  do{
+   const part=equipmentDomain.detail(v,{query:q,queryFingerprint:page.queryFingerprint,table:'timeline',offset:taskOffset});
+   shown.push(...part.tasks.map(t=>t.orderId));
+   if(part.nextOffset===null)break;
+   taskOffset=part.nextOffset;
+  }while(true);
+  assert.deepEqual(shown.sort(),reversed.slice(offset,offset+500).sort());
+ }
 });
 
 test('E4 complete matrix keeps all dates and counts real task IDs once per resource, excluding WIP reservations',()=>{
@@ -285,4 +336,15 @@ test('E3 matrix pages all devices without splitting dates, including zero-load e
  let offset=0;const seen=new Set();do{const p=equipmentDomain.detail(v,{query,queryFingerprint:page.queryFingerprint,table:'equipment-load-matrix',offset});assert.equal(p.total,205);assert.ok(Buffer.byteLength(JSON.stringify(p))<181000);for(const resource of p.resources){assert.ok(!seen.has(resource.id));seen.add(resource.id);assert.equal(resource.records.length,14);assert.equal(resource.taskCount,0);assert.equal(resource.windowOccupancy,0);}if(p.nextOffset===null)break;assert.ok(p.nextOffset>offset);offset=p.nextOffset;}while(true);assert.equal(seen.size,205);
  const partial=equipmentQuery('E3',{toDateInclusive:'2026-11-14',q:'"day":1,'}),fp=equipmentDomain.query(v,partial).queryFingerprint;
  const part=equipmentDomain.detail(v,{query:partial,queryFingerprint:fp,table:'equipment-load-matrix'});assert.ok(part.resources.length);assert.equal(part.resources[0].windowOccupancy,null);
+});
+
+test('E2 keeps insertions above original demands before paging, sorting, filtering and export',()=>{
+ const v=equipmentExample(),sources=Array.from({length:103},(_,i)=>({'需求编号':i<101?'AA'+String(i).padStart(3,'0'):'ZZ'+i,'成品编号':'M1','需求日':'1','客户编号':'CU',...(i>=101?{_urgent:{batchId:'B'}}:{})}));
+ v.input.tables['每日需求']=sources;v.run.result.demandResults=sources.map((r,i)=>({id:r['需求编号'],productId:'M1',quantity:i+1,unit:'千克',status:'unplanned'}));v.run.result.tasks=[];
+ const before=hash(v),q=equipmentQuery('E2'),page=equipmentDomain.query(v,q);assert.equal(page.total,103);assert.deepEqual(page.records.slice(0,2).map(r=>r.id),['ZZ101','ZZ102']);assert.equal(page.records[2].id,'AA000');
+ const descending=equipmentDomain.query(v,{...q,direction:'desc'});assert.deepEqual(descending.records.slice(0,2).map(r=>r.id),['ZZ102','ZZ101']);
+ const byQuantity=equipmentDomain.query(v,{...q,sort:'quantity',direction:'asc'});assert.deepEqual(byQuantity.records.slice(0,2).map(r=>r.id),['ZZ101','ZZ102']);
+ const selected=equipmentDomain.query(v,{...q,filters:{orderId:{mode:'VALUES',values:['AA000','ZZ102']}}});assert.deepEqual(selected.records.map(r=>r.id),['ZZ102','AA000']);
+ const last=equipmentDomain.query(v,{...q,offset:100});assert.equal(last.records.length,3);assert.ok(last.records.every(r=>r.id.startsWith('AA')));
+ const exported=[...equipmentDomain.export(v,q)].map(line=>JSON.parse(line));assert.deepEqual(exported.slice(1,3).map(r=>r.id),['ZZ101','ZZ102']);assert.equal(hash(v),before);
 });

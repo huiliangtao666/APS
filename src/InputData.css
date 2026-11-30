@@ -156,10 +156,58 @@ main:has(.input-workspace) .hero-source{display:none}
 .workbook-workflow .workflow-outside{color:#81909e;background:#f7f9fb}
 .workbook-workflow .workflow-confirm-state{display:inline-block;margin-left:9px;color:#60758a;font-size:12px}
 .workbook-workflow .workbook-range-panel{border:0;padding:0;margin:0;background:transparent}
-.workbook-workflow .workbook-range-panel fieldset{display:flex;gap:9px;align-items:center;flex-wrap:wrap;border:1px solid #dce5ed;border-radius:5px;margin:8px 0;padding:8px}
-.workbook-workflow .workbook-range-panel fieldset label{display:inline-flex;gap:5px;align-items:center}
-.workbook-workflow .workbook-range-panel fieldset legend{font-size:12px;color:#526a7e}
+.workbook-workflow .workbook-range-panel fieldset label{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.workbook-workflow .workbook-range-summary{color:#526a7e}
+.workbook-scope-options{display:flex;align-items:baseline;gap:8px 18px;flex-wrap:wrap;padding:5px 0}
+.workbook-workflow .workbook-scope-options .workbook-range-fields{margin:0;padding:0;border:none;background:none}
+.workbook-scope-options > fieldset{border:none;margin:0;padding:0;min-inline-size:0}
+.workbook-scope-options > fieldset legend{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.workbook-policy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:.4rem 1rem;max-inline-size:920px}
+.workbook-policy-grid label{min-height:30px}
+.workbook-policy-grid small{display:block;color:#526a7e}
+.workbook-policy-grid input[inputmode=numeric]{width:72px}
+.workbook-policy-grid input[type=checkbox]{width:15px;height:15px;accent-color:#194e77}
+.workbook-check-details{color:#526a7e}
+.workbook-check-details summary{cursor:pointer}
 .workbook-workflow .workbook-range-fields{flex-wrap:wrap;overflow:visible}
 .workbook-workflow .workbook-range-fields label:last-child input{width:88px}
 .workbook-workflow .workbook-result-panel{padding:0;border:0;box-shadow:none}
 .workbook-workflow .workbook-run-action,.workbook-workflow .workbook-range-actions{flex-wrap:wrap;overflow:visible}
+.workbook-workflow .workbook-run-action{border:none;border-top:1px solid #dce5ed;border-radius:0;padding:6px 0 0}
+.workbook-workflow .workbook-run-action p{color:#526a7e;flex:1 1 180px}
+/* Compact source / schedule library. */
+.input-workspace .workbook-import-cards .workbook-template-download{display:inline-flex;align-items:center;margin:0 0 4px 6px;padding:6px 12px;background:#e6f1fa;border:1px solid #8baeca;color:#194e77;font-weight:600;vertical-align:middle}
+.input-workspace .workbook-import-cards .workbook-template-download:hover:not(:disabled){background:#d6e9f8;border-color:#527f9f}
+.workbook-library-heading{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;margin-bottom:6px}
+.input-workspace .workbook-library h3{font-size:15px;margin:0}
+.workbook-library-heading p{font-size:12px;color:#607789;margin:0}
+.workbook-library-scroll{overflow:auto;max-height:65vh;border:1px solid #dbe3ee;border-radius:5px}
+.workbook-library table{width:100%;min-width:920px;border-collapse:collapse;table-layout:fixed;font-size:13px}
+.workbook-library th{position:sticky;top:0;z-index:1;text-align:left;background:#edf3fa;padding:6px 8px}
+.workbook-library th:first-child{width:49%}
+.workbook-library td{padding:5px 8px;vertical-align:top;border-top:1px solid #dbe3ee}
+.workbook-library-selected td:first-child{background:#eff7fc}
+.workbook-library-dataset-line{display:flex;align-items:center;gap:7px;min-height:30px;white-space:nowrap}
+.workbook-library-dataset-line input{flex:none;accent-color:#194e77;margin:0}
+.workbook-library-dataset-line select{flex:none;width:98px;padding:4px 5px;font-size:12px}
+.workbook-library-dataset-line strong{flex:1;min-width:90px;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.workbook-library-dataset-line button,.workbook-library-dataset-line a,.workbook-library-count{flex:none;white-space:nowrap;font-size:12px}
+.workbook-library-count{color:#718599}
+.workbook-library ul{list-style:none;padding:0;margin:0;display:grid;gap:0}
+.workbook-library li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px;padding:3px 0;border-bottom:1px solid #e6edf3}
+.workbook-library li:first-child{padding-top:0}.workbook-library li:last-child{border-bottom:0;padding-bottom:0}
+.workbook-library-run-info{display:flex;align-items:baseline;gap:9px;min-width:0;white-space:nowrap}
+.workbook-library-run-info strong,.workbook-library-run-info span{flex:none}
+.workbook-library-run-info time{font-size:12px;color:#718599;overflow:hidden;text-overflow:ellipsis}
+.workbook-library-run-actions{display:flex;gap:5px;flex:none;white-space:nowrap}
+.input-workspace .workbook-library button{padding:4px 7px;font-size:12px;white-space:nowrap}
+.workbook-library-empty{color:#718599;font-size:12px;line-height:30px}
+.input-workspace button.workbook-delete{color:#a23333;border-color:#d8a2a2}
+.input-workspace button.workbook-delete:hover:not(:disabled){background:#fff0f0}
+.workbook-delete-dialog{width:min(470px,90vw);border:1px solid #cbd7e3;border-radius:8px;padding:18px;color:#244b68;box-shadow:0 12px 45px #0f172a44}
+.workbook-delete-dialog::backdrop{background:#142d4760}
+.workbook-delete-dialog p{font-size:13px;line-height:1.6}.workbook-delete-dialog p[role=alert]{color:#a23333}
+.workbook-delete-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:15px}
+.workbook-library-run-info span{min-width:30px;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
+.workbook-library-run-info time{flex:none}
+.workflow-result-version{color:#194e77;font-weight:600;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}.workflow-run-progress{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.workflow-run-progress p{margin:4px 0}

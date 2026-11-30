@@ -22,3 +22,47 @@
 .risk-reference-group{border-top:1px solid #dce8ee;padding-top:6px}.risk-reference-group>summary{font-size:12px;font-weight:600;color:#31586f;cursor:pointer}
 .material-risk-details .risk-relation-note,.material-risk-details .risk-reference-group>p{color:#758c9d;font-size:11px}.material-risk-details>footer{flex-wrap:wrap}
 .material-risk-details section.task-detail-group .qr-scroll td:last-child{white-space:normal;min-width:130px;max-width:190px}
+.app-shell .input-workspace .risk-gantt .risk-stock,.risk-gantt .risk-stock,.risk-stock-key{background:#dbeafe;color:#1e40af;border:1px solid #91b4e8}
+.app-shell .input-workspace .risk-gantt .risk-expiry,.risk-gantt .risk-expiry,.risk-expiry-key{background:#fce7f3;color:#9d174d;border:1px solid #e7a4c5}
+.material-risk-overview{padding:8px 10px;background:#eef6fb;color:#31586f;font-size:12px;line-height:1.5;border:1px solid #d4e5ef;border-radius:4px}
+.material-risk-data-table .qr-scroll td{white-space:pre-line;min-width:100px;max-width:330px;line-height:1.4}
+
+.replenishment-confirm-row{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:12px;border-bottom:1px solid #e3edf2}.replenishment-confirm-row b{font-weight:500;color:#9a6700}.replenishment-confirm-row button{margin-left:auto}
+
+.chart-field-gantt .material-indicator-cell[data-chart-field="transit"] .chart-field-lines>span+span,.chart-field-gantt .material-indicator-cell[data-chart-field="production"] .chart-field-lines>span+span{white-space:normal;text-overflow:clip}
+.material-indicator-date-part{display:inline-block;white-space:nowrap}
+/* More specific than shared workbench controls, regardless of stylesheet order. */
+.app-shell .input-workspace .material-risk-compact{padding:4px 6px}
+.app-shell .input-workspace .material-risk-compact .equipment-view-toolbar{min-height:26px;margin:1px 0;padding:1px 4px;gap:5px}
+.app-shell .input-workspace .material-risk-compact .equipment-view-toolbar select{height:24px;padding:1px 4px}
+.app-shell .input-workspace .material-risk-compact .equipment-selected-task{padding:1px 4px;margin:1px 0;gap:5px;min-height:22px}
+.material-field-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:22px}
+.app-shell .input-workspace .material-risk-compact .qr-columns{margin:0;padding:0}
+.app-shell .input-workspace .material-risk-compact .equipment-gantt{margin:1px 0}
+.app-shell .input-workspace .material-risk-compact .equipment-axis,
+.app-shell .input-workspace .material-risk-compact .equipment-axis button{height:24px}
+.app-shell .input-workspace .material-risk-compact .equipment-legend{gap:6px;padding:1px 2px}
+.app-shell .input-workspace .material-risk-compact .chart-field-gantt .chart-field-cell{padding:1px 2px;font-size:10px;line-height:1.2}
+.app-shell .input-workspace .material-risk-compact .chart-field-gantt .material-indicator-cell{gap:0;align-items:stretch}
+.app-shell .input-workspace .material-risk-compact .material-indicator-cell button,
+.app-shell .input-workspace .material-risk-compact .material-indicator-cell .chart-field-lines>span{line-height:1.2}
+.app-shell .input-workspace .material-risk-compact .material-indicator-cell .chart-field-lines>span+span{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-shell .input-workspace .material-risk-compact .material-indicator-cell .chart-field-explanation{font-size:10px;line-height:1.2;max-height:2.4em;-webkit-line-clamp:2}
+.app-shell .input-workspace .material-risk-compact .qr-result-bar{padding-top:1px;padding-bottom:1px;margin:2px 0}
+.app-shell .input-workspace .material-risk-compact .qr-filters{margin-bottom:1px}
+.material-risk-compact .material-risk-data-table .qr-scroll td{padding:2px 4px;line-height:1.2;min-width:70px;max-width:196px}
+.app-shell .input-workspace .material-day-bar.material-day-demand{background:#8e9eaf}.app-shell .input-workspace .material-day-bar.material-day-opening{background:#84a6bf}.app-shell .input-workspace .material-day-bar.material-day-qc{background:#c3b28d}.app-shell .input-workspace .material-day-bar.material-day-expiry{background:#bba3b0}.app-shell .input-workspace .material-day-bar.material-day-arrival{background:#7eabb6}.app-shell .input-workspace .material-day-bar.material-day-completion{background:#88b2a6}
+
+.material-field-controls .material-continuous-toggle{display:flex;flex-direction:row;align-items:center;gap:5px;margin-left:auto;white-space:nowrap;font-size:12px}.material-field-controls input[type=checkbox]{width:14px;height:14px;margin:0}.material-daily-bars,.material-daily-cell{position:relative;overflow:hidden}.material-daily-cell{position:absolute;top:0}.material-balance-lines{position:absolute;inset:0;pointer-events:none}.material-balance-lines path{stroke:#557f8b;stroke-width:1;fill:none;opacity:.65}.material-zero-line{stroke:#d0dce4;stroke-width:.6;stroke-dasharray:2 2}.app-shell .input-workspace .risk-gantt button.material-day-bar{position:absolute;min-width:0;min-height:0;padding:0;border:0;border-radius:0;z-index:2;opacity:.8}.material-day-demand{background:#8e9eaf}.material-day-opening{background:#84a6bf}.material-day-qc{background:#c3b28d}.material-day-expiry{background:#bba3b0}.material-day-arrival{background:#7eabb6}.material-day-completion{background:#88b2a6}.material-day-shortage{background:#e53e3e!important}.app-shell .input-workspace .risk-gantt button.material-day-shortage{opacity:1;z-index:4}.app-shell .input-workspace .risk-gantt button.material-day-zero{opacity:.15}.app-shell .input-workspace .risk-gantt button.material-day-unknown{background:repeating-linear-gradient(45deg,#adbac5 0,#adbac5 1px,transparent 1px,transparent 3px)}.app-shell .input-workspace .risk-gantt button.material-day-carry{position:absolute;min-width:0;min-height:0;width:6px;height:8px;padding:0;border:0;border-radius:0;background:#557f8b77;z-index:5}.risk-gantt button.material-day-bar:hover,.risk-gantt button.material-day-bar:focus-visible,.risk-gantt button.material-day-carry:focus-visible{outline:1px solid #425d74;outline-offset:1px}.material-daily-legend i{border:0;width:7px;height:10px}.material-shortage-label{color:#c52e2e;font-size:11px}.material-carry-key{background:#557f8b;height:2px!important}.equipment-schedule:has(.material-daily-legend) .material-legacy-legend{display:none}
+
+.material-indicator-cell{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:2px;padding:4px 7px}.app-shell .input-workspace .material-indicator-cell button{display:block;text-align:left;border:0;border-radius:0;background:transparent;color:inherit;padding:0;min-height:0;font:inherit;line-height:1.45;white-space:normal;width:100%}.material-indicator-cell button:hover,.material-indicator-cell button:focus-visible{color:#126987!important;text-decoration:underline;outline-offset:2px}.material-indicator-cell button>span{display:block}.material-indicator-cell .chart-field-explanation{max-height:4.35em;-webkit-line-clamp:3}.material-metric-logic{font-size:12px;line-height:1.5;padding:7px 0}.material-metric-logic h4{margin:0 0 7px}.material-metric-logic ol{margin:0;padding-left:22px}.material-metric-logic li{margin:0 0 9px}.material-metric-logic p{margin:3px 0;color:#536c7b}.material-metric-logic .material-metric-formula{padding:4px 7px;background:#f1f7fa;color:#274d63;border-left:2px solid #8bb4c8}.material-metric-source{font-size:11px;color:#718694}
+
+.app-shell .input-workspace .risk-gantt .risk-production,.risk-production-key{background:#f0eaff;color:#6540a3;border:1px solid #b49ad9}
+.app-shell .input-workspace .risk-gantt .risk-todo{border-style:dashed;font-weight:600}
+
+.app-shell .input-workspace .risk-gantt .risk-provisional{border-style:dashed;opacity:.8}
+
+.material-metric-pair{display:flex;align-items:center;flex-wrap:wrap;gap:1px 2px;line-height:1.25}
+.material-metric-part{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
+.material-metric-divider{color:#94a3b8}
+.app-shell .input-workspace .material-metric-pair button{display:inline-block;width:auto;white-space:nowrap;line-height:1.25}

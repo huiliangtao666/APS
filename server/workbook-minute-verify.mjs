@@ -1,12 +1,17 @@
+import {checkedStockQuality,checkedPurchaseSource} from './workbook-material-verification.mjs';
+import {verifyReplenishments} from './workbook-replenishment.mjs';
 import {verifyUrgent} from './urgent-order-engine.mjs';
+import {deliveryLimitIssues} from './workbook-delivery-limit.mjs';
+import {demandMergeIssues} from './workbook-demand-merge.mjs';
 import {createHash} from 'node:crypto';
-import {MINUTE_ORIGIN,MINUTE_ENGINE,weightSharedResource,minuteMode,integer,routeMinutes,laborSegments,shiftWindows,wipOccupations,knownMinuteStops,eventPeak,unionMinutes,overlap,boundary,instantMinute} from './workbook-minute.mjs';
+import {MINUTE_ORIGIN,MINUTE_ENGINE,weightSharedResource,minuteMode,integer,routeMinutes,laborSegments,minuteShiftLookup,wipOccupations,knownMinuteStops,eventPeak,unionMinutes,overlap,boundary,instantMinute} from './workbook-minute.mjs';
 const rows=(d,t)=>d.tables?.[t]||[];
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 // Rebuild physical usage from source tasks and frozen WIP. Do not accept the
 // planner's cached occupation list, peaks or verification as an oracle.
 export function verifyMinutePlan(d,p){
- const issues=verifyUrgent(d,p),add=s=>issues.push(s),tasks=p.tasks||[],byId=new Map(tasks.map(t=>[t.id,t])),resources=new Map(rows(d,'设备与工装').map(r=>[r['资源编号'],r])),routes=new Map(rows(d,'工艺路线').map(r=>[r['路线工序编号'],r])),crews=new Map(rows(d,'班组资源').map(r=>[r['班组编号'],r]));
+ const shiftLookup=minuteShiftLookup(d);
+ const issues=[...verifyUrgent(d,p),...verifyReplenishments(d,p),...deliveryLimitIssues(d,p),...demandMergeIssues(d,p)],add=s=>issues.push(s),tasks=p.tasks||[],byId=new Map(tasks.map(t=>[t.id,t])),resources=new Map(rows(d,'设备与工装').map(r=>[r['资源编号'],r])),routes=new Map(rows(d,'工艺路线').map(r=>[r['路线工序编号'],r])),crews=new Map(rows(d,'班组资源').map(r=>[r['班组编号'],r]));
  if(!minuteMode(d)||p.engineIdentity!==MINUTE_ENGINE||p.minuteOrigin!==MINUTE_ORIGIN||p.timeUnit!=='minute'||p.timezone!=='Asia/Shanghai')add('分钟身份/时区不一致');
  if(byId.size!==tasks.length)add('任务唯一键重复');
  const start=p.conditions.startDay*1440,end=p.conditions.endDay*1440,current=p.conditions.currentMinute??p.conditions.currentDay*1440,stops=knownMinuteStops(d,current);
@@ -20,7 +25,7 @@ export function verifyMinutePlan(d,p){
   if(!(t.quantity>0)||t.quantity>Number(r['单次批量上限千克'])||Number(r['可用数量'])<=0)add('批量/资源可用数错误 '+t.id);
   const pool=d.mapping.tool_pools[rt['所需工装类型']]||[];if(new Set(t.tools).size!==t.tools.length||t.tools.some(id=>!pool.includes(id)||Number(resources.get(id)?.['可用数量'])<=0||t.quantity>Number(resources.get(id)?.['单次批量上限千克'])*t.tools.length))add('实体工具/批容量错误 '+t.id);
   const labor=executed?t.laborIntervals:laborSegments(rt,t.start,t.end);if(!equal(labor,t.laborIntervals))add('人员参与分钟失配 '+t.id);
-  const windows=[];for(let day=Math.floor(t.start/1440);day<=Math.floor(t.end/1440);day++)windows.push(...shiftWindows(d,c,day,t.machine));
+  const windows=[];for(let day=Math.floor(t.start/1440);day<=Math.floor(t.end/1440);day++)windows.push(...shiftLookup(c,day,t.machine));
   if(labor.some(l=>unionMinutes(windows,l.start,l.end)<l.end-l.start))add('人员班次外占用 '+t.id);
   const segments=t.interruption?t.executionSegments:[t];
   if(!Array.isArray(segments)||segments.some(s=>!Number.isSafeInteger(s.start)||!Number.isSafeInteger(s.end)||s.end<=s.start))add('生产分段不合法 '+t.id);
@@ -71,11 +76,12 @@ export function verifyMinutePlan(d,p){
  for(const a of p.allocations||[]){const [kind,...rest]=a.supplyId.split(':'),id=rest.join(':'),feed=a.feedMinute;let qty,ready,expiry,material,quality=true;
   if(d.urgentOrder&&rows(d,'物料主数据').find(r=>r['物料编号']===a.materialId)?.['基础单位']==='个'&&!Number.isInteger(a.quantity))add('实物个数非整数 '+a.materialId);
   if(!(a.quantity>0)||!Number.isSafeInteger(feed)||Math.floor(feed/1440)!==a.feedDay){add('分配数量/分钟不符 '+a.supplyId);continue;}
-  if(kind==='inventory'){const r=rows(d,'期初库存').find(r=>r['库存批次编号']===id);if(!r){add('库存来源未知');continue;}qty=Number(r['当前数量'])-Number(r['期初已占用量']);material=r['物料编号'];ready=Number(r['放行日'])<=Number(r['快照日'])&&Number(r['快照日'])===0?1440:Number(r['放行日'])*1440+boundary(d,'日粒度放行时点分钟',0,'CAL');expiry=Number(r['到期日'])*1440+boundary(d,'批次到期日内失效分钟',0);quality=['合格','已放行'].includes(r['质量状态']);}
-  else if(kind==='transit'){const r=rows(d,'既有采购在途').find(r=>r['在途记录编号']===id),s=rows(d,'供应商与供货条件').find(s=>s['供货关系编号']===r?.['供货关系编号']);if(!r||!s){add('在途来源未知');continue;}qty=Number(r['订购数量']);material=r['物料编号'];ready=Math.max(Number(r['预计放行日'])*1440+boundary(d,'日粒度放行时点分钟',0,'CAL'),Number(r['约定到货日'])*1440+boundary(d,'日粒度到货时点分钟',0,'CAL')+Number(s['检验天数'])*1440);expiry=Number(r['预计到期日'])*1440+boundary(d,'批次到期日内失效分钟',0);quality=!['作废','取消','冻结','待检'].includes(r['在途状态']);if(!a.conditional)add('在途冒充实物');}
+  if(kind==='inventory'){const r=rows(d,'期初库存').find(r=>r['库存批次编号']===id);if(!r){add('库存来源未知');continue;}qty=Number(r['当前数量'])-Number(r['期初已占用量']);material=r['物料编号'];ready=Number(r['放行日'])<=Number(r['快照日'])&&Number(r['快照日'])===0?1440:Number(r['放行日'])*1440+boundary(d,'日粒度放行时点分钟',0,'CAL');expiry=Number(r['到期日'])*1440+boundary(d,'批次到期日内失效分钟',0);quality=checkedStockQuality(r);}
+  else if(kind==='transit'){const r=rows(d,'既有采购在途').find(r=>r['在途记录编号']===id),s=rows(d,'供应商与供货条件').find(s=>s['供货关系编号']===r?.['供货关系编号']);if(!r||!s){add('在途来源未知');continue;}qty=checkedPurchaseSource(r).capacity;material=r['物料编号'];ready=Math.max(Number(r['预计放行日'])*1440+boundary(d,'日粒度放行时点分钟',0,'CAL'),Number(r['约定到货日'])*1440+boundary(d,'日粒度到货时点分钟',0,'CAL')+Number(s['检验天数'])*1440);expiry=Number(r['预计到期日'])*1440+boundary(d,'批次到期日内失效分钟',0);quality=checkedPurchaseSource(r).quality;if(!a.conditional)add('在途冒充实物');}
+  else if(kind==='replenishment'){const r=p.replenishmentPlans?.find(r=>r.id===id);if(!r){add('补料计划不存在');continue;}qty=r.quantity;material=r.materialId;ready=r.availableMinute;expiry=r.expiryMinute;if(!a.conditional)add('补料计划冒充实物');}
   else if(kind==='production'){const final=byId.get(a.source?.taskId);if(!final){add('制造来源未知');continue;}const finalGroup=tasks.filter(t=>t.productionId===final.productionId&&t.routeStepId===final.routeStepId);qty=finalGroup.reduce((n,t)=>n+t.quantity,0);ready=d.urgentOrder?final.end:Math.max(...finalGroup.map(t=>t.end));material=final.productId;expiry=ready+Number(rows(d,'物料主数据').find(r=>r['物料编号']===material)?.['保质天数'])*1440;}
   else if(kind==='wip'){const w=d.mapping.wip_remaining.find(w=>w.id===id),r=rows(d,'期初在制').find(r=>r['在制批次编号']===id),finals=tasks.filter(t=>t.productionId===id);if(!w||!r||!w.remaining_route_steps.filter(x=>x!==w.current_route_step).every(rid=>finals.some(t=>t.routeStepId===rid))){add('在制续作未完成');continue;}qty=Number(r['预计合格产出']);ready=d.urgentOrder?w.releaseMinute:Math.max(w.releaseMinute,...finals.map(t=>t.end));material=w.product;expiry=Math.max(w.completeMinute,...finals.map(t=>t.end))+Number(rows(d,'物料主数据').find(r=>r['物料编号']===material)?.['保质天数'])*1440;}
-  else if(kind==='draft'){const r=d.drafts?.find(r=>r.id===id&&r.status==='adopted');if(!r){add('未采用草稿');continue;}qty=r.quantity;material=r.materialId;ready=r.availableDay*1440+boundary(d,'日粒度放行时点分钟',0,'CAL');expiry=r.expiryDay*1440+boundary(d,'批次到期日内失效分钟',0);}
+  else if(kind==='draft'){const r=d.drafts?.find(r=>r.id===id&&r.status==='adopted');if(!r){add('未采用草稿');continue;}qty=r.quantity;material=r.materialId;ready=r.availableDay*1440+Math.max(boundary(d,'日粒度放行时点分钟',0,'CAL'),r.replenishmentPlanId?boundary(d,'日粒度到货时点分钟',0,'CAL'):0);expiry=r.expiryDay*1440+boundary(d,'批次到期日内失效分钟',0);}
   else {add('未知供给类别');continue;}
   const preservedConsumption=d.urgentWorkspace&&a.executionConsumed&&d.urgentOrder.seedAllocations.some(x=>JSON.stringify(x)===JSON.stringify(a));
   const total=(used.get(a.supplyId)||0)+a.quantity;used.set(a.supplyId,total);if(material!==a.materialId||!quality&&!preservedConsumption||feed<ready||feed>=expiry||total>qty+1e-6||['production','wip'].includes(kind)&&d.urgentOrder&&!productionValid.get(a))add('供给资格/余额不符 '+a.supplyId);
@@ -85,5 +91,5 @@ export function verifyMinutePlan(d,p){
  for(const [key,group]of groups){const t=group[0],w=d.mapping.wip_remaining.find(w=>w.id===t.productionId),quantity=group.reduce((n,t)=>n+t.quantity,0),day=Math.floor(group[0].start/1440);
   for(const f of d.mapping.feed_mappings.filter(f=>f.route_step_id===t.routeStepId&&(!w||w.remaining_material_bom_ids.includes(f.bom_id)))){const b=rows(d,'物料清单').find(b=>b['用量关系编号']===f.bom_id);if(!b||Number(b['生效日'])>day||day>=Number(b['失效日']))continue;const exact=Number(b['子项基准用量'])*quantity/Number(b['父项基准产出千克']),expected=b['数量单位']==='个'?Math.ceil(exact):exact,actual=(p.allocations||[]).filter(a=>a.consumer===(w?w.id:key)&&a.materialId===b['子项编号']).reduce((n,a)=>n+a.quantity,0);if(Math.abs(expected-actual)>1e-5)add('BOM投料不守恒 '+key+'/'+f.bom_id);}
  }
- return {status:issues.length?'problem':'pass',issues:[...new Set(issues)],scope:['整数分钟/半开/显式原点','工时/等待/清洗有向矩阵','分钟班次/可知停机','人员事件峰值/实体工具/重量共享/WIP','日量/有效批量','供给资格/累计余额/投料守恒','需求完整身份'],notChecked:[],inputHash:createHash('sha256').update(JSON.stringify(d)).digest('hex')};
+ return {status:issues.length?'problem':'pass',issues:[...new Set(issues)],scope:['整数分钟/半开/显式原点','工时/等待/清洗有向矩阵','分钟班次/可知停机','人员事件峰值/实体工具/重量共享/WIP','日量/有效批量','供给资格/累计余额/投料守恒','需求完整身份',...(p.conditions?.maxLateDays!==undefined?['预计到货逾期上限']:[]),...(p.demandMerge?['合批单批容量/逐单分配/交付与效期']:[])],notChecked:[],inputHash:createHash('sha256').update(JSON.stringify(d)).digest('hex')};
 }

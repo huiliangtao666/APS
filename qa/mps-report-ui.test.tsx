@@ -11,9 +11,9 @@ test('all/none selections preserve hidden exclusions across candidate searches',
 });
 test('Chinese presentation keeps true zero, unknown, uncovered and NA distinct',()=>{
  assert.equal(mpsValue({state:'KNOWN',value:0,reason:''}),'0');
- assert.match(mpsValue({state:'PENDING_REVIEW',value:null,reason:'占用归属未知'}),/待核对.*占用归属未知/);
- assert.match(mpsValue({state:'NOT_COVERED',value:null,reason:'无run'}),/未覆盖/);
- assert.match(mpsValue({state:'NOT_APPLICABLE',value:null,reason:''}),/不适用/);
+ assert.equal(mpsValue({state:'PENDING_REVIEW',value:null,reason:'占用归属未知'}),'- · 占用归属未知');
+ assert.match(mpsValue({state:'NOT_COVERED',value:null,reason:'无run'}),/^-.*无run/);
+ assert.match(mpsValue({state:'NOT_APPLICABLE',value:null,reason:''}),/^-/);
  assert.ok(mpsUrl('query',{q:'中文 # & ?'}).includes('%'));assert.throws(()=>mpsUrl('query',{q:'x'.repeat(12001)}));
 });
 test('read-only report shell renders using existing API prop and explicit version',()=>{

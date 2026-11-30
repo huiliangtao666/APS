@@ -138,10 +138,37 @@ export function applyParameters(d,day=0,scope=d.parameterContext?.scope||'datase
 
  // Keep literal business inputs separate from resolved values. Re-evaluating a
  // later period or removing a trial override must not inherit the last resolution.
- if(d.parameterContract){const base=d.parameterBaseFields??=[],byKey=new Map(base.map(b=>[[b.table,b.object,b.field].join('|'),b]));for(const spec of atomicFields.filter(s=>s.table&&!s.candidate))for(const row of d.tables?.[spec.table]||[]){const object=objectKey(row,spec);const key=[spec.table,object,spec.name].join('|');let saved=byKey.get(key);if(!saved&&!(d.tables?.['配置参数']||[]).some(p=>!p._candidate&&p['参数名称']===spec.name&&(p['对象编号']===object||spec.table==='物料清单'&&p['对象编号']===row['清单版本编号'])))continue;if(!saved){saved={table:spec.table,object,field:spec.name,present:Object.hasOwn(row,spec.name),value:row[spec.name]};base.push(saved);byKey.set(key,saved);}if(saved.present)row[spec.name]=saved.value;else delete row[spec.name];}d.parameterBaseFields=base;}
+ if(d.parameterContract){
+  const base=d.parameterBaseFields??=[],byKey=new Map(base.map(b=>[[b.table,b.object,b.field].join('|'),b])),configured=new Map();
+  for(const p of d.tables?.['配置参数']||[]){
+   if(p._candidate)continue;
+   const field=p['参数名称'],objects=configured.get(field)||new Set();objects.add(p['对象编号']);configured.set(field,objects);
+  }
+  for(const spec of atomicFields.filter(s=>s.table&&!s.candidate))for(const row of d.tables?.[spec.table]||[]){
+   const object=objectKey(row,spec),key=[spec.table,object,spec.name].join('|'),objects=configured.get(spec.name);
+   let saved=byKey.get(key);
+   if(!saved&&!objects?.has(object)&&!(spec.table==='物料清单'&&objects?.has(row['清单版本编号'])))continue;
+   if(!saved){saved={table:spec.table,object,field:spec.name,present:Object.hasOwn(row,spec.name),value:row[spec.name]};base.push(saved);byKey.set(key,saved);}
+   if(saved.present)row[spec.name]=saved.value;else delete row[spec.name];
+  }
+  d.parameterBaseFields=base;
+ }
+ const tableObjects=new Map();
  for(const p of ps){const spec=parameterSpec(p);if(!spec?.table||spec.candidate||spec.cp==='CP129')continue;
   if(spec.factory){for(const row of d.tables?.['工厂日历']||[]){if(!row._factoryBase)row._factoryBase={actual:row['生产班次数'],numerator:row['日产能分子'],denominator:row['日产能分母']};}continue;}
-  for(const row of d.tables?.[spec.table]||[])if(objectKey(row,spec)===p['对象编号']||(spec.table==='物料清单'&&row['清单版本编号']===p['对象编号'])){if(blockedParameter(p))delete row[spec.name];else row[spec.name]=p['参数值'];changes.push({id:p['参数编号'],cp:spec.cp,object:p['对象编号'],field:spec.name,value:p['参数值'],unit:p['单位'],scope:scopeOf(p),from:p['生效日'],to:p['失效日'],source:p._source,sourceRole:sourceRole(p),blocked:!!blockedParameter(p)});}
+  const indexKey=spec.table+'|'+spec.key;
+  let byObject=tableObjects.get(indexKey);
+  if(!byObject){
+   byObject=new Map();tableObjects.set(indexKey,byObject);
+   for(const row of d.tables?.[spec.table]||[]){
+    const key=objectKey(row,spec),version=spec.table==='物料清单'?row['清单版本编号']:key;
+    for(const id of key===version?[key]:[key,version]){
+     const group=byObject.get(id);
+     if(group)group.push(row);else byObject.set(id,[row]);
+    }
+   }
+  }
+  for(const row of byObject.get(p['对象编号'])||[]){if(blockedParameter(p))delete row[spec.name];else row[spec.name]=p['参数值'];changes.push({id:p['参数编号'],cp:spec.cp,object:p['对象编号'],field:spec.name,value:p['参数值'],unit:p['单位'],scope:scopeOf(p),from:p['生效日'],to:p['失效日'],source:p._source,sourceRole:sourceRole(p),blocked:!!blockedParameter(p)});}
  }
  // CAL is a factory object, separate from TM crew values. Resolve once at the
  // frozen effective day; apply weekday semantics to the existing literal calendar.

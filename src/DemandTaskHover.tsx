@@ -8,7 +8,7 @@ export function EquipmentLayerHoverContent({layer,identity}:{layer:any;identity:
 }
 export function DemandTaskHoverContent({task,identity}:{task:any;identity:QueryIdentity}){
  const time=(n:number)=>queryValue(n,{key:'start',label:'时刻',format:'instant',timeUnit:'minute'},identity);
- return <><strong>{task.id} · {task.label||'工序未提供'}</strong><p>{task.productId} {task.productName||'物料名称未提供'}</p><p>需求 {task.orderId} · {typeof task.quantity==='number'?task.quantity+' '+(task.unit||'千克'):'数量未提供'}</p><p>{time(task.start)} — {time(task.end)}（结束不含）</p><p>设备 {task.machine} {task.machineName||''}</p><p>已排计划 · 现场进度：{task.physicalStatus||'未提供'}</p><small>点击查看任务、前后工序、资源、风险与来源</small></>;
+ return <><strong>{task.id} · {task.label||'工序未提供'}</strong><p>{task.productId} {task.productName||'物料名称未提供'}</p><p>需求 {(task.demandIds||[task.orderId]).join('、')} · {task.demandIds?'合批总量 ':''}{typeof task.quantity==='number'?task.quantity+' '+(task.unit||'千克'):'数量未提供'}</p><p>{time(task.start)} — {time(task.end)}（结束不含）</p><p>设备 {task.machine} {task.machineName||''}</p><p>已排计划 · 现场进度：{task.physicalStatus||'未提供'}</p><small>点击查看任务、前后工序、资源、风险与来源</small></>;
 }
 export function DemandTaskHover({task,identity,anchor,id}:{task:any;identity:QueryIdentity;anchor:HoverAnchor;id:string}){
  const ref=useRef<HTMLDivElement>(null),[position,setPosition]=useState({left:anchor.left,top:anchor.bottom+8});

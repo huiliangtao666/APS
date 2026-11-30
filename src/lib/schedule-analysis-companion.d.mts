@@ -1,0 +1,1 @@
+export function scheduleAnalysisOperations(api:(path:string,payload:object)=>Promise<any>,active:()=>any,onSaved:(analysis:any)=>void,diagnostic?:(event:any)=>void):Record<string,(payload:any)=>Promise<any>>;

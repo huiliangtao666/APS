@@ -6,9 +6,11 @@ export const resultCategories:Record<ResultCategory,string>={delivery:'需求与
 export type ResultEntry={level:'error'|'warning';need?:string;productId?:string;detail:string;source?:any;demand?:any;explanation?:FindingExplanation};
 export type ResultGroup={id:string;category:ResultCategory;kind:'结果异常'|'计算记录'|'检查问题';title:string;logic:string;action:string;entries:ResultEntry[];affected:number};
 export type ResultRecordScope='errors'|'warnings'|'findings'|'shortages'|'outcomes'|'verification'|'all';
+type DemandIssue={group:ResultGroup;entry:ResultEntry};
+type DemandIssueRow={demand:any;level:ResultEntry['level'];issues:DemandIssue[];categories:ResultCategory[]};
 export function resultGroupsForScope(groups:ResultGroup[],scope:ResultRecordScope){
  if(scope==='errors'||scope==='warnings'){const level=scope==='errors'?'error':'warning';return groups.flatMap(g=>{const entries=g.entries.filter(e=>e.level===level);return entries.length?[{...g,entries,affected:new Set(entries.filter(e=>e.demand).map(e=>e.need)).size}]:[];});}
- return groups.filter(g=>scope==='all'||scope==='findings'&&g.id.startsWith('FINDING:')||scope==='shortages'&&g.id==='SHORTAGE'||scope==='outcomes'&&g.kind==='结果异常'||scope==='verification'&&g.kind==='检查问题');
+ return groups.filter(g=>scope==='all'||scope==='findings'&&g.id.startsWith('FINDING:')||scope==='shortages'&&g.id.startsWith('SHORTAGE')||scope==='outcomes'&&g.kind==='结果异常'||scope==='verification'&&g.kind==='检查问题');
 }
 export function filterResultGroups(groups:ResultGroup[],category:string,kind:string,query:string){
  const q=query.trim().toLowerCase();
@@ -17,6 +19,30 @@ export function filterResultGroups(groups:ResultGroup[],category:string,kind:str
   const entries=g.entries.filter(e=>[e.need,e.productId,e.demand?.productId,e.detail].join(' ').toLowerCase().includes(q));
   return entries.length?[{...g,entries,affected:new Set(entries.filter(e=>e.demand).map(e=>e.need)).size}]:[];
  });
+}
+export function buildDemandIssues(groups:ResultGroup[],scopedGroups:ResultGroup[]){
+ const byDemand=new Map<string,DemandIssueRow>();
+ const unlinked:ResultGroup[]=[];
+ for(const group of scopedGroups){
+  const entries:ResultEntry[]=[];
+  for(const entry of group.entries){
+   if(!entry.demand){entries.push(entry);continue;}
+   const id=entry.demand.id,row=byDemand.get(id);
+   if(row){if(entry.level==='error')row.level='error';}
+   else byDemand.set(id,{demand:entry.demand,level:entry.level,issues:[],categories:[]});
+  }
+  if(entries.length)unlinked.push({...group,entries,affected:0});
+ }
+ for(const group of groups){
+  for(const entry of group.entries){
+   const row=byDemand.get(entry.need||'');
+   if(!row)continue;
+   if(!row.categories.includes(group.category))row.categories.push(group.category);
+   if(group.kind==='计算记录')row.issues.push({group,entry});
+  }
+ }
+ const rows=[...byDemand.values()].sort((a,b)=>Number(b.demand.status==='unplanned')-Number(a.demand.status==='unplanned')||Number(b.level==='error')-Number(a.level==='error'));
+ return {rows,unlinked};
 }
 export function buildResultSummary(run:any){
  const p=run.result||{},demands:any[]=p.demandResults||[],byNeed=new Map(demands.map(d=>[d.id,d])),groups=new Map<string,ResultGroup>();
@@ -33,7 +59,17 @@ export function buildResultSummary(run:any){
   const rule=findingRule(f);
   add('FINDING:'+f.code+(findingRules[f.code]?'':':'+f.message),rule.category as ResultCategory,'计算记录',rule.title,rule.logic,rule.action,{need:f.need,detail:f.message||f.code||'未提供说明',source:f,explanation:explainFinding(f,p)},f.severity==='error'?'error':'warning');
  }
- for(const s of p.shortages||[])add('SHORTAGE','material','计算记录','排程时记录的缺料','按BOM用量计算需料，扣除当时符合质量、可用期和余额的供给后记录缺口；个数单位按规则向上取整。各需求、物料和时点分开核对，不能跨单位累加。','在库存汇总、采购在途及供货条件核对供应；采购建议为参考，不会自动补成实物供给。',{need:s.need,productId:s.materialId,detail:`${s.materialId} · 缺 ${s.quantity} ${s.unit||'单位未提供'} · 需料 ${workbookDate(s.needDay,p.dayZero)||'未记录'}`,source:s.source,explanation:explainShortage(s,p)});
+ for(const s of p.shortages||[]){
+  const entry={need:s.need,productId:s.materialId,source:s.source};
+  const quantity=`${s.quantity} ${s.unit||'单位未提供'}`,needDate=workbookDate(s.needDay,p.dayZero)||'未记录';
+  if(s.classification==='search_unplanned'){
+   add('SHORTAGE:UNPLANNED','delivery','计算记录','搜索后剩余未排量','本次搜索后仍未排入的成品数量。','核对该需求的求解记录和候选约束。',{...entry,detail:`${s.materialId} · 未排 ${quantity}`});
+  }else if(s.classification==='planned_replenishment'){
+   add('SHORTAGE:REPLENISHMENT','material','计算记录','计划补料待落实','本次结果已使用预计补料安排。','核对补料的采购、生产和放行进度。',{...entry,detail:`${s.materialId} · 计划补料 ${quantity} · 需料 ${needDate}`});
+  }else{
+   add('SHORTAGE','material','计算记录','排程时记录的缺料','按BOM用量计算需料，扣除当时符合质量、可用期和余额的供给后记录缺口；个数单位按规则向上取整。各需求、物料和时点分开核对，不能跨单位累加。','在库存汇总、采购在途及供货条件核对供应；采购建议为参考，不会自动补成实物供给。',{...entry,detail:`${s.materialId} · 缺 ${quantity} · 需料 ${needDate}`,explanation:explainShortage(s,p)});
+  }
+ }
  const resultGroups=[...groups.values()];
  for(const g of resultGroups)g.affected=new Set(g.entries.map(e=>e.need).filter(id=>id&&byNeed.has(id))).size;
  const scheduled=demands.filter(d=>d.status==='scheduled'),unplanned=demands.filter(d=>d.status==='unplanned'),late=scheduled.filter(d=>typeof d.lateDays==='number'&&d.lateDays>0);

@@ -1,4 +1,4 @@
-/** Share only pending GETs within one mounted app. Completed values are never
+/** Share only pending reads within one mounted app. Completed values are never
  * cached; every write invalidates pending reuse before it starts. */
 export function createInflightRequests(){
  const pending=new Map();

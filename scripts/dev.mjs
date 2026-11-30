@@ -13,7 +13,7 @@ env.PRAETOR_APP_UPLOADS_DIR ||= resolve('validation-uploads');
 const runtime=resolve('temp/dev-runtime');
 await mkdir(runtime,{recursive:true});
 await Promise.all(['index','calculation-worker','workbook-import-worker'].map(async name=>build({entryPoints:['server/'+name+'.mjs'],bundle:true,platform:'node',format:'esm',packages:'external',outfile:resolve(runtime,name==='index'?'server.mjs':name+'.mjs')})));
-await Promise.all(['workbook-schema.json','workbook-simulation.json'].map(name=>copyFile(resolve('server',name),resolve(runtime,name))));
+await Promise.all(['workbook-schema.json'].map(name=>copyFile(resolve('server',name),resolve(runtime,name))));
 await mkdir(resolve(runtime,'solver-choice'),{recursive:true});
 await Promise.all((await readdir('server/solver-choice')).filter(name=>name.endsWith('.py')).map(name=>copyFile(resolve('server/solver-choice',name),resolve(runtime,'solver-choice',name))));
 const children = [];

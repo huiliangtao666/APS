@@ -7,6 +7,7 @@ import {supplyReadiness,supplyLots} from '../workbook-supply.mjs';
 import {minuteMode,MINUTE_ENGINE,boundary,shiftWindows,knownMinuteStops,wipOccupations,weightSharedResource} from '../workbook-minute.mjs';
 import {urgentDemandOrder} from '../urgent-order-engine.mjs';
 import {effectiveParameters} from '../parameter-contract.mjs';
+import {validateMaxLateDays} from '../workbook-delivery-limit.mjs';
 import {SolverProblem,fingerprint} from './contract.mjs';
 import {validateWorkbookModel} from './workbook-model.mjs';
 import {ratio,safe,lcm} from './exact.mjs';
@@ -22,6 +23,9 @@ export function prepareSolverWorkbook(input,selection,diagnostic=null){
  if((input.scenarioConditions?.personnel.length||input.scenarioConditions?.overtime.length))reject('CP_SCENARIO_COVERAGE','当前CP-SAT编译器未覆盖本次逐时增人/加班条件；请显式选择基础引擎，不静默回退');
  if(!minuteMode(input))reject('CP_TIME_CONTRACT_UNSUPPORTED','CP-SAT仅支持已批准的真实分钟工作簿',{actual:input.productionContract});
  const s={...selection},start=int(s.startDay,'startDay'),end=int(s.endDay,'endDay'),current=int(s.currentDay,'currentDay');
+ if(s.allowDemandMerge===true)reject('CP_DEMAND_MERGE_UNSUPPORTED','合批生产请选择基础求解器');
+ if(s.allowShiftBackfill===true)reject('CP_SHIFT_BACKFILL_UNSUPPORTED','跨班次补排请选择基础求解器');
+ validateMaxLateDays(s.maxLateDays);
  if(start<current||end<=start||end>44)reject('CP_WINDOW','日窗口无效');
  if(s.currentMinute!==undefined&&(int(s.currentMinute,'currentMinute')<current*1440||s.currentMinute>=end*1440))reject('CP_WINDOW','观察分钟不在有效窗口');
  if(input.urgentOrder&&s.demandIds!==undefined)reject('CP_URGENT_SELECTION','插单必须保留全部原单与已生效插单');
@@ -113,7 +117,12 @@ function buildWorkbookModel(input,selection,conditions,{diagnostic=null}={}){
  for(const g of u?.baseGroups||[])if(!byGroup.has(g.id))makeGroup(g.productId,qty(g.productId,g.quantity,g.id),{id:g.id,needId:g.orderId,seeds:g.tasks,fixed:true});
  for(const r of demands){const id=r['需求编号'],materialId=r['成品编号'],amount=qty(materialId,r['需求千克'],id),completed=qty(materialId,u?.completed[id]||0,id+' completed'),locked=(u?.seedAllocations||[]).filter(a=>a.need===id&&a.consumer===id&&a.materialId===materialId).reduce((n,a)=>n+qty(materialId,a.quantity,id+' locked'),0n),remaining=amount-maxInteger(completed,locked),customer=rows(d,'客户与交付').find(c=>c['客户编号']===r['客户编号']);
   if(remaining<0)reject('CP_EXECUTION_QUANTITY','完成/保护分配超过原需求',{id});
-  const demand={id,materialId,quantity:amount,completedQuantity:completed,protectedQuantity:maxInteger(0n,locked-completed),remaining,atomic:!u,source:structuredClone(r),transportDays:Number(customer['运输天数']),minShelfMinutes:(Number(customer['运输天数'])+Number(r['到货剩余保质天数']))*1440,earliest:Math.max(floor,(Number(r['最早到货日'])-Number(customer['运输天数']))*1440+boundary(d,'最早交付日内时点分钟',selection.startDay)),target:Math.max(floor,Number(r['按要求日最晚发运日'])*1440)};model.demands.push(demand);
+  const demand={id,materialId,quantity:amount,completedQuantity:completed,protectedQuantity:maxInteger(0n,locked-completed),remaining,atomic:!u,source:structuredClone(r),transportDays:Number(customer['运输天数']),minShelfMinutes:(Number(customer['运输天数'])+Number(r['到货剩余保质天数']))*1440,earliest:Math.max(floor,(Number(r['最早到货日'])-Number(customer['运输天数']))*1440+boundary(d,'最早交付日内时点分钟',selection.startDay)),target:Math.max(floor,Number(r['按要求日最晚发运日'])*1440)};
+  if(selection.maxLateDays!==undefined){
+   const lastShipDay=Number(r['最晚到货日'])-demand.transportDays;
+   demand.latestShipExclusive=Math.max(0,Math.min(selection.endDay,lastShipDay+1+selection.maxLateDays))*1440;
+  }
+  model.demands.push(demand);
   if(remaining>0){const feed={id:'delivery:'+id,demandId:id,materialId,maxQuantity:remaining,needId:id,consumer:id,kind:'需求',source:{sheet:'每日需求',row:r._row},minShelfMinutes:demand.minShelfMinutes};model.feeds.push(feed);if(materials.get(materialId)?.['物料来源']==='制造'){const g=makeGroup(materialId,remaining,{needId:id});feed.manufacturedLotId=g.lotId;}}
  }
  for(const id of seedIds)if(!model.tasks.some(t=>t.id===id))reject('CP_PROTECTED_ROUTE_UNSUPPORTED','已保护任务未映射到原剩余路线，不能丢弃',{taskId:id});

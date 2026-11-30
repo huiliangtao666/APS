@@ -35,7 +35,14 @@ test('UO-05/06/19 atomic commit, retry and concurrent stale preview',()=>{
  const request={targetToken:p.targetToken,previewId:preview.value.id,fileHash:preview.value.fileHash},first=h.call('/urgent/plans/:id/commit',request,{id:p.id});assert.equal(first.value.plan.batches.length,1);
  const retry=h.call('/urgent/plans/:id/commit',request,{id:p.id});assert.equal(retry.value.idempotent,true);assert.equal(retry.value.batch.id,first.value.batch.id);assert.equal(h.read().runs[0].inputHash,hash(d));
  assert.equal(h.call('/urgent/plans/:id/facts',{targetToken:p.targetToken,facts},{id:p.id}).status,409);
- const changed=h.call('/urgent/plans/:id/preview',{targetToken:first.value.plan.targetToken,fileName:'changed.xlsx',fileBase64:workbook([{...urgentRow(),'需求箱数':'2'}]).toString('base64'),effectiveTime:facts.observationTime},{id:p.id});assert.equal(changed.value.valid,false);
+ const changed=h.call('/urgent/plans/:id/preview',{targetToken:first.value.plan.targetToken,fileName:'changed.xlsx',fileBase64:workbook([{...urgentRow(),'需求箱数':'2'}]).toString('base64'),effectiveTime:facts.observationTime},{id:p.id});
+ assert.equal(changed.value.valid,true);
+ const correction={targetToken:first.value.plan.targetToken,previewId:changed.value.id,fileHash:changed.value.fileHash};
+ const replaced=h.call('/urgent/plans/:id/commit',correction,{id:p.id});
+ assert.equal(replaced.value.batch.demands[0]['需求箱数'],'2');
+ const previous=replaced.value.plan.batches.find(batch=>batch.id===first.value.batch.id);
+ assert.equal(previous.withdrawal.replacedBy,replaced.value.batch.id);
+ assert.equal(h.call('/urgent/plans/:id/commit',correction,{id:p.id}).value.idempotent,true);
 });
 test('UO-08/09/10/11/12 actual main program follows the 09:17 single-operation oracle',()=>{
  const {d,result:base}=urgentBaseline();assert.equal(base.verification.status,'pass');const p=planOf(d,base),input=freezeUrgent(withBatch(d,p),p,base),plan=calculateWorkbook(input,selection),job=id=>plan.tasks.find(t=>t.orderId===id);

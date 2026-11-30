@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {buildResultSummary,filterResultGroups,resultGroupsForScope,type ResultRecordScope} from './WorkbookResultSummaryModel';
+import {buildDemandIssues,buildResultSummary,filterResultGroups,resultGroupsForScope,type ResultRecordScope} from './WorkbookResultSummaryModel';
 import {WorkbookResultSummary,ResultAnalysisDialog} from './WorkbookResultSummary';
 import {WorkbookResult} from './InputData';
 import {equipmentFilterFields,SuggestionDraftAction} from './EquipmentSchedule';
@@ -43,7 +43,41 @@ test('main result section shows only metrics and underlined detail entries, with
  const html=renderToStaticMarkup(<WorkbookResultSummary run={run} onLocate={()=>{}} actions={<button>重新检查</button>}/>),dialog=renderDialog(run);
  for(const text of ['排程结果汇总','result-metric-link','aria-haspopup="dialog"','错误 1 条，查看明细','提醒 2 条，查看明细','重新检查'])assert.ok(html.includes(text),text);
  for(const text of ['问题分类','result-groups','工序间等待超过上限','role="dialog"','计算口径、检查范围与来源'])assert.ok(!html.includes(text),text);
- for(const text of ['role="dialog"','计算口径、检查范围与来源','工序间等待超过上限','定位来源：工艺路线','原记录未保存的候选实际等待时长','维护业务数据或配置后创建新运行'])assert.ok(dialog.includes(text),text);
+ for(const text of ['role="dialog"','计算口径、检查范围与来源','工序间等待超过上限','定位来源：工艺路线','原记录未保存的候选实际等待时长','建议处理'])assert.ok(dialog.includes(text),text);
+});
+test('error summary groups each demand once and shows saved causes even if the evidence is a warning',()=>{
+ const run=makeRun({
+  demandResults:[demand('D1','unplanned',{completedQuantity:2,scheduledQuantity:7,unplannedQuantity:11}),demand('D2','scheduled'),demand('D3')],
+  findings:[
+   ...Array.from({length:3},()=>({code:'MAX_WAIT',need:'D1',message:'后序找不到符合等待上限的候选',sheet:'工艺路线',row:9})),
+   {code:'FINITE_CAPACITY',need:'D1',message:'过夜时段无法安排包装',evidence:{kind:'finite-capacity',blockers:['wait','shift','cleaning','unknown']}},
+  ],
+  shortages:[{need:'D1',materialId:'RM-17',quantity:3,unit:'千克',needDay:2}],
+  verification:{status:'problem',issues:['独立核对冲突']},
+ });
+ const {groups}=buildResultSummary(run);
+ const {rows,unlinked}=buildDemandIssues(groups,resultGroupsForScope(groups,'errors'));
+ assert.deepEqual(rows.map(r=>[r.demand.id,r.level,r.issues.length]),[['D1','error',5],['D3','error',0]]);
+ assert.deepEqual(new Set(rows[0].categories),new Set(['delivery','resource','material']));
+ assert.equal(unlinked[0].entries[0].detail,'独立核对冲突');
+ const html=renderDialog(run,'errors');
+ for(const value of ['需求问题汇总','错误 2 笔','部分未排','20 / 7 / ','已完成 2','最晚 2026-11-03','后序找不到符合等待上限的候选','工序最大等待、班次与连续作业时段、有向换型清洗衔接','RM-17 · 缺 3 千克','查看全部约束与来源（5）','本次运行未保存这笔需求的具体未排原因','未关联需求的记录 · 1 条','独立核对冲突'])assert.ok(html.includes(value),value);
+ assert.match(html,/<details class="result-basis result-solver-context"><summary>求解前提与策略<\/summary>/);
+ assert.match(html,/<details class="result-basis"><summary>计算口径、检查范围与来源<\/summary>/);
+ assert.ok(!html.includes('FG-D2'));
+ const warning=renderDialog(run,'warnings');
+ assert.ok(warning.includes('已排 · 预计迟交 1 天'));assert.ok(warning.includes('预计 2026-11-04'));
+});
+test('a search remainder and a planned replenishment keep their own meanings in a shortage record list',()=>{
+ const run=makeRun({shortages:[
+  {need:'D1',materialId:'FG-D1',quantity:20,unit:'千克',needDay:2,classification:'search_unplanned'},
+  {need:'D2',materialId:'M1',quantity:5,unit:'千克',needDay:2,classification:'planned_replenishment'},
+ ]});
+ const model=buildResultSummary(run),groups=resultGroupsForScope(model.groups,'shortages');
+ assert.equal(model.shortageCount,2);
+ assert.deepEqual(groups.map(g=>[g.category,g.entries[0].explanation]),[['delivery',undefined],['material',undefined]]);
+ const html=renderDialog(run,'shortages');
+ assert.ok(html.includes('搜索后剩余未排量'));assert.ok(html.includes('计划补料待落实'));assert.ok(!html.includes('排程时记录的缺料'));
 });
 test('search links demand and material matches to source records while keeping category and type filters effective',()=>{
  const groups=buildResultSummary(makeRun({findings:['D1','D2'].map(need=>({code:'MAX_WAIT',need,message:'等待超限'}))})).groups;
@@ -53,7 +87,7 @@ test('search links demand and material matches to source records while keeping c
 test('frozen result page shows the unified summary before six views and removes the repeated problem button list',()=>{
  const run={...makeRun({source:{datasetId:'SYNTHETIC',version:6},allocations:[],suggestions:[],findings:[{code:'MAX_WAIT',message:'候选撤销',need:'D1'}]}),selection:{startDay:1,endDay:15}};
  const html=renderToStaticMarkup(<WorkbookResult run={run} canWrite={false} canExport={false} api={async()=>{throw Error('must not fetch while rendering');}} perform={()=>{}} onRun={()=>{}} onLocate={()=>{}} onDraft={()=>{}} onExport={()=>{}}/>);
- assert.ok(html.indexOf('排程结果汇总')<html.indexOf('设备排程六视图'));assert.ok(!html.includes('class="input-problem"'));assert.ok(!html.includes('<details open'));for(const label of ['任务与日占用','需求状态与交付','缺料与供应来源','采购参考建议（预览'])assert.ok(!html.includes(label));assert.ok(html.includes('设备甘特'));assert.ok(html.includes('需求交付'));assert.ok(html.includes('物料风险'));
+ assert.ok(html.indexOf('排程结果汇总')<html.indexOf('设备排程七视图'));assert.ok(!html.includes('class="input-problem"'));assert.ok(!html.includes('<details open'));for(const label of ['任务与日占用','需求状态与交付','缺料与供应来源','采购参考建议（预览'])assert.ok(!html.includes(label));assert.ok(html.includes('设备甘特'));assert.ok(html.includes('需求交付'));assert.ok(html.includes('物料风险'));assert.ok(html.indexOf('>需求交付</button>')<html.indexOf('>设备甘特</button>'));assert.match(html,/<button[^>]*aria-pressed="true"[^>]*>需求交付<\/button>/);assert.ok(html.includes('导出排程计划'));assert.ok(!html.includes('按冻结输入独立检查'));assert.ok(!html.includes('导出本冻结运行'));
 });
 
 test('suggestion action remains explicit and respects write permission and missing handler',()=>{
@@ -65,7 +99,7 @@ test('suggestion action remains explicit and respects write permission and missi
 test('DE620 historical rule is readable in both summary and detail without invented numerical evidence',()=>{
  const finding={need:'DE620',code:'MATERIAL_AT_ACTUAL_FEED',message:'原分配供给在投料时不适用'},run=makeRun({findings:[finding],demandResults:[demand('DE620')]});
  const summary=renderDialog(run,'findings'),detail=renderToStaticMarkup(<WorkbookRuleDetails explanations={[explainFinding(finding,run.result)]}/>);
- for(const html of [summary,detail])for(const text of ['处理规则','结果处理','完善位置','证据说明','不自动重选其他供给批次','历史记录未保存具体候选时点'])assert.ok(html.includes(text));
+ for(const html of [summary,detail])for(const text of ['处理规则','结果处理','完善位置','证据说明','单个批次失效只说明该候选不能使用','历史记录未保存具体候选时点'])assert.ok(html.includes(text),text);
  assert.ok(detail.includes('到期边界不含'));assert.ok(!detail.includes('<table'));assert.ok(!detail.includes('判定：投料时已到期'));
 });
 test('new rejected supply evidence renders dates and verdict rather than raw JSON',()=>{

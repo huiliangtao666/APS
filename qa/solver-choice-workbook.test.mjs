@@ -13,7 +13,18 @@ import {runCpSat} from '../server/solver-choice/runner.mjs';
 import {fingerprint} from '../server/solver-choice/contract.mjs';
 const admitted=Boolean(process.env.APS_SOLVER141_RUNTIME_FILE);
 function input(){const d=urgentFixture();d.tables['配置参数'].push({'参数编号':'CP101','对象编号':'GLOBAL','参数名称':'标准生产批量千克','参数值':'1000','单位':'千克','生效日':'0','失效日':'44',_row:3});return d;}
-function compile(d){return compileWorkbookModel(d,selection,{inputHash:fingerprint(d),selectionHash:fingerprint(selection),objective:{kind:'feasibility',source:'独立合成夹具；无优化目标'}});}
+function compile(d,scope=selection){return compileWorkbookModel(d,scope,{inputHash:fingerprint(d),selectionHash:fingerprint(scope),objective:{kind:'feasibility',source:'独立合成夹具；无优化目标'}});}
+test('compiled delivery cap includes transport and the whole last allowed day',()=>{
+ const d=input(),demands=d.tables['每日需求'];
+ d.tables['客户与交付'].find(c=>c['客户编号']===demands[0]['客户编号'])['运输天数']='1';
+ const maxLateDays=0,scope={...selection,maxLateDays},m=compile(d,scope);
+ assert.equal(m.demands.length,demands.length);
+ for(const demand of m.demands){
+  const lastShipDay=Number(demand.source['最晚到货日'])-demand.transportDays+maxLateDays;
+  assert.equal(demand.latestShipExclusive,Math.min(scope.endDay,lastShipDay+1)*1440);
+ }
+ assert.ok(compile(d).demands.every(demand=>demand.latestShipExclusive===undefined));
+});
 test('REAL native workbook obligations: selected demands and returned assignments survive decoder/business checker',{skip:!admitted},async()=>{
  const d=input(),m=compile(d),r=await runCpSat(m,JSON.parse(fs.readFileSync(process.env.APS_SOLVER141_RUNTIME_FILE,'utf8')));
  assert.ok(r.candidate,'Must obtain a real native witness, never a manually injected plan');

@@ -26,7 +26,7 @@ export function MpsMultiselect({api,identity,field,label,value,query,onChange}:{
  </DropdownDetails>;
 }
 
-const shortLabels:Record<string,string>={snapshotPhysical:'快照实物',sourceDemand:'原始独立需求',sourceOrdered:'采购订购量',sourceWIP:'在制预计产出',unit:'单位',safetyGap:'安全库存不足'};
+const shortLabels:Record<string,string>={snapshotPhysical:'库存总数（快照）',sourceDemand:'原始独立需求',sourceOrdered:'采购订购量',sourceWIP:'在制预计产出',unit:'单位',safetyGap:'安全库存不足'};
 const textFields=new Set(['id','name','category','source','unit','snapshotDate','risk','coverage','bomRoots','kind']);
 const isDate=(key:string)=>/^\d{4}-\d{2}-\d{2}$/.test(key);
 export function MpsTable({id,columns,records,onOpen,onVisible,onCell,heading,actions,variant='overview',selectedId,emptyMessage='暂无匹配记录'}:{id:string;columns:QueryColumn[];records:any[];onOpen?:(r:any)=>void;onVisible?:(keys:string[])=>void;onCell?:(r:any,key:string)=>void;heading?:ReactNode;actions?:ReactNode;variant?:'overview'|'matrix'|'detail';selectedId?:string;emptyMessage?:string}){

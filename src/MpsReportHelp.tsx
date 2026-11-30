@@ -1,16 +1,20 @@
 import {useEffect,useId,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
+import {materialHelp} from './lib/material-status.mjs';
 
 // Explain the source quantities and daily projection used by this read-only report.
 export const mpsFieldHelp:Record<string,string>={
+ productionPending:'已确认批次计划量减实际已开工量；待确认净需求另见物料风险中的待生产明细。',inProduction:materialHelp.inProduction,qualifiedOutput:materialHelp.produced,actualCompleted:'末道实际完工累计量，包含待质检、质检中或不合格部分，不能直接当作已生产合格量。',productionBasis:'同一冻结批次的计划及执行数量来源；缺失不按日期或完成比例补造。',
+ stockTotal:materialHelp.stockTotal,stockAvailable:materialHelp.stockAvailable,purchaseInTransit:materialHelp.transit,
+ cancelled:'采购行已取消未执行量，不冲掉已实际收货数量，不等于供应商退货量。',
  id:'物料在当前来源版本中的唯一编号。点击总览中的编号，可查看该物料的日期矩阵。',
  name:'选定数据版本中的物料名称，与物料编号对应。',
  category:'物料主数据中的类别，例如成品、半成品、原辅料或包装材料。',
  source:'物料主数据中的制造或采购来源，用于区分适用的供给类型。',
  unit:'该物料的基础计量单位。不同物料或不同单位的数量不能直接合计。',
  snapshotDate:'原始库存批次记录的快照日期，不是当前查询的开始日期。混合快照不作为同一时点合计。',
- snapshotPhysical:'库存快照时点各批次记录的实物数量，质量状态需结合批次明细核对；不等于查询起点库存，也不包含未来采购或制造供给。',
- snapshotFree:'库存快照时点，合格且已放行、未到期实物扣除已记录占用后的自由量，最低为0。它不是查询起点库存，也不是可承诺量（ATP）。',
+ snapshotPhysical:materialHelp.stockTotal+' 取库存快照时点，不含未来采购或制造供给。',
+ snapshotFree:materialHelp.stockAvailable+' 取库存快照时点；非查询起点预计净余额或ATP。',
  sourceDemand:'区间内源需求记录的原始需求量，未扣除已发运量。缺少净剩余及发运记录时，独立净需求按此原始量展示。',
  sourceOrdered:'按预计到货日期归入区间的采购单订购总量。未提供净未收及收货记录时，采购到货和可用量按此订购量展示。',
  sourceWIP:'库存快照中的在制预计合格产出原数量。未提供入库净余及入库记录时，既有制造预计可用量按此数量展示。',
@@ -24,8 +28,8 @@ export const mpsFieldHelp:Record<string,string>={
  dependent:'读取同版本物料需求来源中的需料数量，优先净剩余量，其次扣除已投料量；无执行记录时显示原始需料数量。按来源需料日归桶，成功投料分配单列明细且不重复叠加。',
  demand:'同一日期、同一物料基础单位下的独立净需求与相关净需求之和。',
  opening:'本日日初的预计净余额，等于上一日期末结转；首日从合格已放行库存扣除已记录占用量开始推演。属于时点值，不按天累计。',
- arrival:'优先净未收数量，其次按订购量减已收量；未提供收货执行记录时，直接展示订购数量。按预计到货日期归桶，取消或冻结供给不计入。',
- purchase:'按采购净未收量展示；无收货执行记录时取订购量。归入“预计放行日”和“到货日＋检验天数”较晚的日期，取消、冻结和待检供给不计入。',
+ arrival:'仅明确确认且未受质量/冻结限制的采购未收余额，按预计到货日期归桶。优先明确净未收，否则订购减实收及未收取消；旧记录缺实收明细时保留原订购量和来源说明，不推定实际已到货。',
+ purchase:'仅计有效采购确认未收余额，归入max(预计放行日，到货日＋检验天数)。未确认、已收货、取消、受冻结/质量限制的记录不计为有效供给；采购在途是子集，不能重复加。',
  firm:'优先读取尚未入库净余量，其次按预计合格产出减已入库量；无入库执行记录时展示预计合格产出。按预计放行日归桶，与新增主计划区分。',
  completion:'选定成功或部分完成计划中新制造的预计完工数量，按末道工序完成日期归桶，同一制造批次只计一次。完工不等于合格可用。',
  mps:'新增主计划末道工序产出数量，按完工时间加物料检验提前期后的预计可用日期归桶；不含既有在制供给，也不表示实际检验已完成。',
@@ -52,14 +56,14 @@ export const mpsFieldHelp:Record<string,string>={
  ordered:'采购单行的原订购数量。有已收记录时扣除已收量，无净未收及收货记录时直接按订购量展示。',
  received:'该采购单行已经收货的明确执行数量，用于核对净未收；未提供与实际0不同。',
  occupied:'源库存批次记录的占用总量。非零占用仍需区分本计划与外部归属，不能据总数推算精确可承诺量。',
- free:'库存快照时点，合格且已放行、未到期实物扣除记录占用后的自由量，最低为0；不是查询起点库存或ATP。',
+ free:materialHelp.stockAvailable+' 取库存快照时点；非查询起点预计净余额或ATP。',
  arrivalDate:'采购单行的预计到货日期；到货不代表检验或合格放行已完成。',
  availableDate:'供给预计达到可用条件的日期。采购须核对放行与到货加检验下限；制造须有明确放行依据。',
  releaseDate:'原始记录中的预计或已记录放行日期，需结合质量状态核对，不以到货或完工直接替代。',
  expiryDate:'批次到期的日期边界，达到失效边界后不可再作为合格供给。',
  completionDate:'制造批次的预计完工日期，不等于检验或合格放行可用日期。',
  needDate:'工厂侧的需料或发运需求日期，需与客户要求到货日期及运输规则区分。',
- condition:'该来源记录的条件供给、数据缺失、占用归属或未覆盖说明；不能忽略这些条件把数量视为已确认可用。',
+ condition:materialHelp.supplyBasis+' 也说明来源缺失、预留归属和覆盖边界。',
 };
 
 export function MpsFieldHint({field,children}:{field:string;children:ReactNode}){

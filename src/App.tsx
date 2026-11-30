@@ -1,3 +1,4 @@
+import {withAnalysisReadDeadline} from './lib/analysis-read-probe.mjs';
 import {recordApiResponse} from './lib/assistant-diagnostics.mjs';
 import {createInflightRequests} from './lib/inflight-requests.mjs';
 import {useCallback,useEffect,useState,useRef} from 'react';
@@ -6,14 +7,19 @@ import {appPath} from './app-path';
 import {usePraetorEmbedded} from './praetor-embedded';
 import {useIssueAssistantBridge} from './issue-bridge';
 
+// 第四套火腿肠R1 V3 · 2026-11-24T12:34:37.231Z
+const startupResult={datasetId:'APS-UAT04-HAM-MINUTE-202611-R1',runId:'84cb5bd9-a1fd-47e6-82bf-964d29012a24',
+ contextKey:import.meta.env?.DEV?'aps-workbench-context:r2:dev':undefined};
+const previewWorkflow=!!import.meta.env?.DEV&&typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('view')==='workflow';
+
 export default function App(){
  const embedded=usePraetorEmbedded(),reason='共享工作台操作';
  const [message,setMessage]=useState(''),[session,setSession]=useState({role:'supervisor',canWrite:true,canExport:true});
  const [navigationHost,setNavigationHost]=useState<HTMLDivElement|null>(null);
  const requests=useRef(createInflightRequests()).current;
  const api=useCallback((path:string,body?:object)=>{
-  const load=async()=>{
-  const response=await fetch(appPath('/api'+path),body?{method:'POST',headers:{'Content-Type':'application/json','X-APS-Request':'workbench'},body:JSON.stringify({reason,...body})}:{cache:'no-store'});
+  const load=async(signal?:AbortSignal)=>{
+  const response=await fetch(appPath('/api'+path),body?{...(signal?{signal}:{}),method:'POST',headers:{'Content-Type':'application/json','X-APS-Request':'workbench'},body:JSON.stringify({reason,...body})}:{cache:'no-store'});
   const serverDurationMs=response.headers.has('x-aps-elapsed-ms')?Number(response.headers.get('x-aps-elapsed-ms')):undefined;
   let result:any;try{result=await response.json();}catch{
    const unavailable=[502,503,504].includes(response.status);
@@ -26,10 +32,13 @@ export default function App(){
    throw Object.assign(new Error(text+(result.traceId?'；追踪号 '+result.traceId:'')),{detail:result,status:response.status,traceId:responseTrace,serverDurationMs});
   }return recordApiResponse(result,{httpStatus:response.status,traceId:responseTrace,serverDurationMs});
   };
-  if(body){requests.invalidate();return load();}
+  if(body){
+   if(path==='/workbooks/schedule-capacity')return requests.read(path+JSON.stringify(body),load);
+   requests.invalidate();return path==='/workbooks/schedule-analysis/source'?withAnalysisReadDeadline(load):load();
+  }
   return requests.read(path,load);
  },[requests]);
  useIssueAssistantBridge(api);
  useEffect(()=>{let live=true;api('/session').then(s=>{if(live)setSession(s);}).catch(e=>{if(live)setMessage(e.message);});return()=>{live=false;};},[api]);
- return <div className="app-shell"><header className={'topbar '+(embedded?'embedded-topbar':'')}><div className="brandmark">APS</div><div className="brand"><b>APS · 排程工作台</b></div><div className="workbook-navigation-host" ref={setNavigationHost}/><div className="top-status"><i/>预览环境</div></header><main>{message&&<div className="toast" role="status"><span>{message}</span><button aria-label="关闭提示" onClick={()=>setMessage('')}>×</button></div>}<InputData navigationHost={navigationHost} api={api} canWrite={session.canWrite} canExport={session.canExport} reason={reason}/></main><footer>APS 排程工作台 · 演示数据仅用于软件验证</footer></div>;
+ return <div className="app-shell"><header className={'topbar '+(embedded?'embedded-topbar':'')}><div className="brandmark">APS</div><div className="brand"><b>APS · 排程工作台</b></div><div className="workbook-navigation-host" ref={setNavigationHost}/><div className="top-status"><i/>预览环境</div></header><main>{message&&<div className="toast" role="status"><span>{message}</span><button aria-label="关闭提示" onClick={()=>setMessage('')}>×</button></div>}<InputData navigationHost={navigationHost} api={api} canWrite={session.canWrite} canExport={session.canExport} reason={reason} startupResult={startupResult} previewWorkflow={previewWorkflow}/></main><footer>APS 排程工作台 · 演示数据仅用于软件验证</footer></div>;
 }

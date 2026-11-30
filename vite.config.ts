@@ -29,7 +29,7 @@ export default definePraetorConfig({
           format: 'esm',
           packages: 'external',
         })),
-        ...['workbook-schema.json', 'workbook-simulation.json'].map(name =>
+        ...['workbook-schema.json'].map(name =>
           copyFile(resolve(runtimeRoot, 'server', name), resolve(runtimeOutDir, name))),
       ]);
     },

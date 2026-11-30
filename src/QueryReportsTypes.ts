@@ -1,3 +1,4 @@
+import {materialQualityLabel} from './lib/material-status.mjs';
 export type QueryApi = (path:string, body?:object)=>Promise<any>;
 export type QueryContext = {datasetId:string; version:number; runId?:string};
 export type QueryIdentity = QueryContext & {
@@ -39,6 +40,7 @@ export function queryDraftForView(view:QueryView,draft:QueryDraft):QueryDraft{
   return {...draft,filters:Object.fromEntries(Object.entries(draft.filters).filter(([key])=>allowed.has(key)))};
 }
 export function queryValue(value:unknown,column:QueryColumn,identity?:QueryIdentity) {
+  if(column.key==='质量状态'&&typeof value==='string')return materialQualityLabel(value);
   if(value===null||value===undefined||value==='')return '— 未提供';
   if(column.format==='inventory'&&typeof value==='object'){const cell=value as Record<string,unknown>;return ['quantity','reserved','available'].map(key=>cell[key]===null||cell[key]===undefined?'—':String(cell[key])).join(' / ');}
   if((column.format==='date'||column.format==='instant')&&typeof value==='string'&&/^-?\d+(\.\d+)?$/.test(value))value=Number(value);

@@ -1,6 +1,11 @@
 import {cloneForParameters} from './workbook-workbench.mjs';
 import {scopeFor} from './parameter-contract.mjs';
 import {refreshDerived,hash} from './workbook-model.mjs';
+const workbenchColumns=['需求编号','客户编号','客户名称','成品编号','成品名称','区域名称','需求日','需求箱数','需求千克','最早到货日','最晚到货日'];
+
+export function workbenchTaskList(result){
+ return {...result,rows:result.rows.map(row=>Object.fromEntries(workbenchColumns.filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]])))};
+}
 
 export function workflowTasks(data,query,actor){
  const version=Number(query.version),revision=Number(query.parameterRevision),day=Number(query.startDay);

@@ -82,12 +82,12 @@ export function createSolverRunService(ctx){
    const final=ctx.read(),r=final.runs.find(r=>r.id===run.id);if(r?.status==='cancelling'){r.status='cancelled';r.result=null;r.resultHash=null;r.finishedAt=new Date().toISOString();r.failure='用户取消；未采用候选';if(r.urgentPlanId){const p=final.urgentPlans?.find(p=>p.id===r.urgentPlanId);for(const b of p?.batches||[])if(b.activeRunId===r.id)b.status='cancelled';}if(ctx.workers.get(r.id)===slot)ctx.workers.delete(r.id);ctx.audit(final,req,'workbook_cancelled',{runId:r.id});ctx.write(final);}res.json({id:run.id,status:r?.status});
   }));
   router.get('/runs/:id/solver-comparison',ctx.permission('read'),ctx.handle((req,res)=>{
-   const state=ctx.read(),a=state.runs.find(r=>r.id===req.params.id),b=state.runs.find(r=>r.id===String(req.query.other));if(!a||!b)return res.status(404).json({error:'run_not_found'});
+   const state=ctx.read(),a=state.runs.find(r=>r.id===req.params.id),b=state.runs.find(r=>r.id===String(req.query.other)&&!r.deletedAt);if(!a||!b)return res.status(404).json({error:'run_not_found'});
    for(const r of [a,b])if(hash(ctx.snapshot(r.inputRef))!==r.inputHash||r.result&&hash(r.result)!==r.resultHash)return res.status(409).json({error:'frozen_source_corrupt'});
    for(const r of [a,b]){const error=solverSourceProblem(r);if(error)return res.status(409).json({error});}
    const conditions=comparisonConditions(a.solverConditions,b.solverConditions),summary=r=>({runId:r.id,inputHash:r.inputHash,resultHash:r.resultHash,solver:solverHistory(r),coverage:r.result?.demandSummary??null,demands:r.result?.demandResults??[],tasks:r.result?.tasks??[],allocations:r.result?.allocations??[],findings:r.result?.findings??[]});
    res.json({...conditions,runs:[summary(a),summary(b)],meaning:'按各自基础单位比较；合法排序可不同；不承诺CP-SAT更快或更优'});
   }));
  }
- return {readiness,freeze,startCp,register};
+ return {readiness,freeze,frozenInput,startCp,register};
 }

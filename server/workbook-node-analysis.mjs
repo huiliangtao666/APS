@@ -1,6 +1,7 @@
 import {parameterDayRatio} from './parameter-contract.mjs';
 import {routeMinutes,minuteTime} from './workbook-minute.mjs';
 import {findingRules,explainFinding} from '../src/lib/workbook-explanations.mjs';
+import {hasDayWaitContract,dayMaxWaitMinutes} from '../src/lib/workbook-wait.mjs';
 
 const rows=(d,t)=>d.tables?.[t]||[];
 const numeric=v=>v===undefined||v===null||String(v).trim()===''||!Number.isFinite(Number(v))?null:Number(v);
@@ -35,7 +36,8 @@ export function explainEquipmentNode(v,{record,a,c,node}){
   if(expected!==null&&Math.abs(duration-expected)>1e-6)problem('本节点核对','冻结实际历时与按工艺计算的历时不一致，请核对来源。');
   const prev=a.tasks.find(t=>t.id===task.predecessor&&t.productionId===task.productionId),next=a.tasks.filter(t=>t.predecessor===task.id&&t.productionId===task.productionId);
   const wait=prev?task.start-prev.end:null,maxWait=numeric(route?.[minute?'最大等待分钟':'最大等待天数']);
-  basis('前后工序',`${prev?`${prev.id} 完成 ${time(prev.end)}`:task.predecessor?'冻结前序未找到':'未保存前序任务（首工序或在制续作起点）'} → ${task.id} → ${next.map(t=>t.id).join('、')||'未保存后序任务'}`,prev?`与前序完成间隔 ${n(wait)} 分钟；冻结最大等待 ${n(maxWait)} ${minute?'分钟':'天'}。历史日口径按冻结模型判断。`:'只按已保存的真实前序编号关联，不按表格行序猜测。');
+  const waitRule=!minute&&hasDayWaitContract(p)?`冻结最大等待配置 ${n(maxWait)} 天，实际允许 ${n(maxWait===null?null:dayMaxWaitMinutes(maxWait))} 分钟${maxWait===0?'（0天按4小时，含边界）':''}；按实际时间差连续计时。`:`冻结最大等待 ${n(maxWait)} ${minute?'分钟':'天'}。按本运行冻结口径判断。`;
+  basis('前后工序',`${prev?`${prev.id} 完成 ${time(prev.end)}`:task.predecessor?'冻结前序未找到':'未保存前序任务（首工序或在制续作起点）'} → ${task.id} → ${next.map(t=>t.id).join('、')||'未保存后序任务'}`,prev?`与前序完成间隔 ${n(wait)} 分钟；${prev.routeStepId===task.routeStepId?'同一道工序的拆批任务，工序间最大等待不限制这些批次之间的间隔。':waitRule}`:'只按已保存的真实前序编号关联，不按表格行序猜测。');
   if(prev&&wait<0)problem('本节点核对','任务在前序完成前开始。');
   const day=Math.floor(task.start/1440),cal=rows(d,'工厂日历').find(r=>numeric(r['日序'])===day),crew=rows(d,'班组资源').find(r=>r['班组编号']===task.crew);
   let ratio=null;try{if(!minute&&cal&&crew)ratio=parameterDayRatio(d,cal,crew,day);}catch{}

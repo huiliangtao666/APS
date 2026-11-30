@@ -34,6 +34,8 @@ export function registerUrgentOrders(router,ctx){
   try{const pending=worker.terminate();if(pending?.then)pending.then(released,()=>{});else released();}catch{/* Keep busy until an actual exit event. */}
  };
  const plans=s=>s.urgentPlans||[],plan=(s,id)=>{const p=plans(s).find(p=>p.id===id);if(!p)throw urgentError('URGENT_PLAN_NOT_FOUND','插单计划不存在',{},404);return p;};
+ const readPlans=ctx.readUrgentPlans||(()=>plans(read()));
+ const readRun=ctx.readRun||(id=>read().runs.find(r=>r.id===id));
  const publicPlan=p=>{const {baseInputRef,inputHash,...rest}=p;return {...rest,inputHash,targetToken:targetToken(p)};};
  // Reuse only this request's verified, detached input when both ref and hash
  // match the head. Always verify the head input/result and retain its identity.
@@ -42,7 +44,7 @@ export function registerUrgentOrders(router,ctx){
  const readImpact=(s,id)=>{const r=s.runs.find(r=>r.id===id),d=frozen(r);assertWorkspaceRunIdentity(r);if(!r.urgentImpact||hash(r.urgentImpact)!==r.urgentImpactHash)throw urgentError('URGENT_IMPACT_NOT_READY','同源影响尚未就绪');if(r.urgentImpact.runId!==r.id||r.urgentImpact.inputHash!==r.inputHash||r.urgentImpact.baseResultHash!==d.urgentOrder?.baseResultHash)throw urgentError('URGENT_IMPACT_IDENTITY','影响来源不一致');return {r,d,impact:r.urgentImpact};};
  registerUrgentWorkspace(router,ctx,{plan,publicPlan,source,handle});
  router.get('/urgent/progress-context',permission('read'),handle((req,res)=>{
-  const s=read(),r=s.runs.find(run=>run.id===req.query.runId),d=frozen(r);requireUrgentModel(d,r.result);
+  const r=readRun(req.query.runId),d=frozen(r);requireUrgentModel(d,r.result);
   if(!r.result||r.result.timeUnit!=='day')throw urgentError('URGENT_DAY_RESULT_INVALID','请选择有有效结果的按天计划。');
   const tasks=r.result.tasks,materials=Object.fromEntries(rows(d,'物料主数据').map(m=>[m['物料编号'],{name:m['物料名称']||m['物料编号'],unit:m['基础单位']||'千克'}])),finalRoutes={};
   for(const route of [...rows(d,'工艺路线'),...(d.mapping?.sfRoutes||[])].sort((a,b)=>Number(a['工序顺序'])-Number(b['工序顺序'])))finalRoutes[route['成品编号']]=route['路线工序编号'];
@@ -50,11 +52,12 @@ export function registerUrgentOrders(router,ctx){
   res.json({runId:r.id,resultHash:r.resultHash,materials,finalRoutes,allocationTasks});
  }));
  router.get('/urgent/template',permission('export'),(_req,res)=>res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment('紧急插单每日需求.xlsx').send(workbookTables([['每日需求',DEMAND_FIELDS,[],'紧急插单每日需求；第2行原17列表头，第3行起数据；日序沿所选数据集原点。']])));
- router.get('/urgent/plans',permission('read'),handle((req,res)=>res.json(plans(read()).filter(p=>!req.query.datasetId||p.datasetId===req.query.datasetId).map(publicPlan))));
- router.get('/urgent/plans/:id',permission('read'),handle((req,res)=>res.json(publicPlan(plan(read(),req.params.id)))));
+ router.get('/urgent/plans',permission('read'),handle((req,res)=>res.json(readPlans().filter(p=>!req.query.datasetId||p.datasetId===req.query.datasetId).map(publicPlan))));
+ router.get('/urgent/plans/:id',permission('read'),handle((req,res)=>res.json(publicPlan(plan({urgentPlans:readPlans()},req.params.id)))));
  router.post('/urgent/plans',permission('edit'),handle((req,res)=>{
   const s=read(),r=s.runs.find(r=>r.id===req.body.runId),d=frozen(r);requireUrgentModel(d,r.result);
   if(!['completed','partial'].includes(r.status)||!r.result||r.result.verification?.status!=='pass')throw urgentError('URGENT_BASE_NOT_READY','请选择独立检查通过的完整/部分未排生产计划');
+  if(r.result.demandMerge?.batches.length)throw urgentError('URGENT_MERGED_BASE_UNSUPPORTED','插单基准请选择逐笔生产方案。当前插单流程按单笔需求登记执行事实。');
   if(req.body.expectedResultHash!==r.resultHash)throw urgentError('URGENT_TARGET_CHANGED','目标结果已变化',{},409);
   const prior=plans(s).find(p=>p.baseRunId===r.id);if(prior)return res.json({...publicPlan(prior),idempotent:true});
   if(r.urgentPlanId)throw urgentError('URGENT_EXISTING_CONTEXT','该候选已有原插单上下文，请沿原计划接续',{planId:r.urgentPlanId},409);

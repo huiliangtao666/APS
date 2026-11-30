@@ -11,7 +11,7 @@ test('MPS-01/20/21: full five-source read-only surface and 16 metrics; no cross-
  const v=mpsContext(),before=sourceHash(v),c=createMpsReport(v,query);
  assert.equal(MPS_METRICS.length,16);for(const t of ['demands','inventory','incoming','manufacturing','suggestions'])assert.ok(c.details[t].length,t);
  assert.equal(c.records.length,3);assert.equal(c.records.find(r=>r.id==='PK1').values.unit,'个');assert.equal(c.records.find(r=>r.id==='FG1').values.snapshotPhysical,100);
- assert.equal(c.records.find(r=>r.id==='FG1').values.queryOpening.value,null);assert.equal(sourceHash(v),before);
+ assert.equal(c.records.find(r=>r.id==='FG1').values.queryOpening.value,50);assert.equal(sourceHash(v),before);
 });
 test('MPS-03/05: net demand uses factory date, preserves customer date; no duplicated identity',()=>{
  const v=mpsContext(),c=createMpsReport(v,query),d=c.details.demands[0];assert.equal(d.values.original,100);assert.equal(d.values.quantity,80);assert.equal(d.values.needDate,'2026-11-11');assert.equal(d.values.customerDate,'2026-11-12');
@@ -34,22 +34,24 @@ test('MPS-04/22: effective BOM expands display only, retains two-parent consumpt
 });
 test('MPS-06/10: partial receipt uses net remainder; arrival and release are separate observations',()=>{
  const v=mpsContext(),c=createMpsReport(v,query);assert.equal(cell(c,'RM1','arrival','2026-11-02').value,100);assert.equal(cell(c,'RM1','purchase','2026-11-02').value,0);assert.equal(cell(c,'RM1','purchase','2026-11-03').value,100);
- delete v.input.tables['既有采购在途'][0]['已收数量'];const incomplete=createMpsReport(v,query);assert.equal(cell(incomplete,'RM1','arrival','2026-11-02').value,null);assert.equal(incomplete.details.incoming[0].values.ordered,120);
+ const purchase=v.input.tables['既有采购在途'][0];
+ delete purchase['已收数量'];const incomplete=createMpsReport(v,query);assert.equal(cell(incomplete,'RM1','arrival','2026-11-02').value,120);assert.equal(incomplete.details.incoming[0].values.received,null);
+ purchase['在途状态']='未收';assert.equal(cell(createMpsReport(v,query),'RM1','purchase','2026-11-03').value,0);
 });
-test('MPS-07/08/16: final operation counted once; WIP exclusive; no invented release',()=>{
+test('MPS-07/08/16: final operation counted once; WIP exclusive; estimated date stays distinct from an actual release',()=>{
  const d=mpsFixture(),v=mpsContext(d,mpsRun(d)),c=createMpsReport(v,query),r=c.details.manufacturing.find(r=>r.values.kind==='新增主计划');
- assert.equal(r.values.quantity,100);assert.equal(r.values.completionDate,'2026-11-02');assert.equal(r.values.completionTime,'2026-11-02T23:57:00+08:00');assert.equal(r.values.availableDate,null);
- assert.equal(c.details.manufacturing.filter(r=>r.id==='production:W1').length,0);assert.equal(cell(c,'FG1','mps','2026-11-02').value,null);
- assert.equal(cell(c,'RM1','dependent','2026-11-02').value,null);assert.ok(c.details.demands.some(r=>r.values.feedTime==='2026-11-02T23:59:00+08:00'));
+ assert.equal(r.values.quantity,100);assert.equal(r.values.completionDate,'2026-11-02');assert.equal(r.values.completionTime,'2026-11-02T23:57:00+08:00');assert.equal(r.values.availableDate,'2026-11-03');assert.equal(r.values.releaseTime,null);
+ assert.equal(c.details.manufacturing.filter(r=>r.id==='production:W1').length,0);assert.equal(cell(c,'FG1','mps','2026-11-02').value,0);
+ assert.equal(cell(c,'RM1','dependent','2026-11-02').value,0);assert.ok(c.details.demands.some(r=>r.values.feedTime==='2026-11-02T23:59:00+08:00'));
 });
 test('MPS-09/10: suggestions stay separate from supply; adopted suggestion not counted again',()=>{
- const d=mpsFixture(),run=mpsRun(d),v=mpsContext(d,run),c=createMpsReport(v,query);assert.equal(cell(c,'RM1','suggestBuy','2026-11-03').value,5000);assert.equal(cell(c,'RM1','purchase','2026-11-03').value,100);assert.equal(cell(c,'RM1','balance','2026-11-03').value,null);
+ const d=mpsFixture(),run=mpsRun(d),v=mpsContext(d,run),c=createMpsReport(v,query);assert.equal(cell(c,'RM1','suggestBuy','2026-11-03').value,5000);assert.equal(cell(c,'RM1','purchase','2026-11-03').value,100);assert.equal(cell(c,'RM1','balance','2026-11-03').value,30);
  d.drafts=[{id:'ADOPT',status:'adopted',sourceRun:run.id,suggestionId:'SH1'}];run.inputHash=sourceHash(d);const adopted=createMpsReport(mpsContext(d,run),query);assert.equal(cell(adopted,'RM1','suggestBuy','2026-11-03').value,0);assert.match(adopted.details.suggestions[0].values.status,/已转正式/);
 });
-test('MPS-11/12/13/14/15/17/18/24: PAB unruled, nonzero occupancy and expiry stay explicit',()=>{
- const c=createMpsReport(mpsContext(),query),stock=c.details.inventory[0];assert.equal(stock.values.free,50);assert.match(stock.values.condition,/占用归属待核对/);
- for(const key of ['opening','balance','shortage','safetyGap','expiry']){const value=cell(c,'FG1',key,'2026-11-03');assert.equal(value.value,null);assert.ok(value.reason);}
- assert.match(c.meta.note,/时点/);assert.equal(c.meta.ATP,'本期不提供');assert.equal(c.meta.formulaStatus,'PENDING_RULING');
+test('MPS-11/12/13/14/15/17/18/24: projected balances, nonzero reservations and expiry stay explicit',()=>{
+ const c=createMpsReport(mpsContext(),query),stock=c.details.inventory[0];assert.equal(stock.values.free,50);assert.match(stock.values.condition,/已扣除.*占用量/);
+ for(const [key,expected] of Object.entries({opening:50,balance:70,shortage:0,safetyGap:0,expiry:0}))assert.equal(cell(c,'FG1',key,'2026-11-03').value,expected);
+ assert.match(c.meta.note,/时点/);assert.equal(c.meta.ATP,'本期不提供');assert.equal(c.meta.formulaStatus,'SOURCE_QUANTITY_PROJECTION');
 });
 test('MPS-19/20: missing source vs true zero vs NA vs uncovered remain different',()=>{
  const v=mpsContext(),c=createMpsReport(v,query);assert.equal(cell(c,'PK1','independent','2026-11-02').value,0);assert.equal(cell(c,'PK1','mps','2026-11-02').state,'NOT_APPLICABLE');assert.equal(cell(c,'FG1','mps','2026-11-02').state,'NOT_COVERED');
@@ -75,7 +77,7 @@ test('MPS-24: indexed safety lookup retains zero, unknown and independent frozen
  for(const date of report.days){
   assert.equal(cell(report,'FG1','safety',date).value,0);
   assert.equal(cell(report,'RM1','safety',date).value,10);
-  assert.equal(cell(report,'PK1','safety',date).state,'PENDING_REVIEW');
+  assert.equal(cell(report,'PK1','safety',date).state,'NOT_PROVIDED');
  }
  const later=structuredClone(d);later.tables['物料主数据'][0]['安全库存量']='999';
  const current=createMpsReport(mpsContext(later),query);
