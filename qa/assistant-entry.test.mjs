@@ -38,12 +38,13 @@ async function emptyWorkbench(){
 }
 test('one shared assistant stays present across original and collaboration pages without a saved run',async()=>{
  const {h,calls}=await emptyWorkbench();
- for(const label of ['排程流程','数据导入','插单','多方案试算比较','每日数据模拟器','问题跟踪','AI 协作工作台']){
+ for(const label of ['排程流程','数据导入','插单','问题跟踪','AI 协作工作台']){
   h.button(label).props.onClick();await h.flush();
   const assistants=h.all().filter(node=>node.type==='ScheduleAnalysis');
   assert.equal(assistants.length,1,label);assert.equal(assistants[0].props.run,undefined,label);
   assert.equal(assistants[0].props.pageLabel,label);
  }
+ for(const label of ['多方案试算比较','每日数据模拟器'])assert.ok(!h.all().some(node=>node.type==='button'&&text(node)===label),label);
  const prior=h.component('ScheduleAnalysis').props.openSignal;
  h.component('AiCollaboration').props.onOpenAssistant();await h.flush();
  assert.equal(h.component('ScheduleAnalysis').props.openSignal,prior+1);
