@@ -4,8 +4,8 @@ import {appPath} from './app-path';
 import {apiResponseMetadata,diagnosticError,sanitizeDiagnostic} from './lib/assistant-diagnostics.mjs';
 import {assistantImageLimit,assistantImageTotalBytes,isAssistantImageType,encodeImage} from './lib/assistant-images';
 import {requestsImmediatePlan} from './lib/assistant-plan-intent';
-import type {QueryApi,QueryIdentity} from './QueryReportsTypes';
-import {ScreenshotPreview} from './AssistantVisuals';
+import {equipmentContextUrl,type QueryApi,type QueryIdentity} from './QueryReportsTypes';
+import {AgentIcon,ScreenshotPreview} from './AssistantVisuals';
 import './ScheduleAnalysis.css';
 
 type Mode='consult'|'plan'|'rule';
@@ -17,7 +17,7 @@ type Turn={id:string;mode:Mode|'apply'|'apply-plan'|'direct-plan';status:string;
  dispatchInfo?:{httpStatus?:number;at:string;traceId?:string;durationMs?:number;failure?:'response'|'timeout'|'transport'};callbackInfo?:{event:string;at:string};recoveredAt?:string;replyStats?:ReplyStats;localExecution?:boolean};
 type Connection={available:boolean;code:string;message:string;runtime?:{mode:'prod'|'dev';deploymentGeneration?:number;appInstanceId?:string;serverTime:string};
  workspace?:{id:string}};
-type RequestPhase='通道配置'|'成员与历史'|'结果连接'|'发送消息'|'打开排程';
+type RequestPhase='排程上下文'|'通道配置'|'成员与历史'|'结果连接'|'发送消息'|'打开排程';
 type PageFailure={phase:RequestPhase;at:string;requestId?:string;httpStatus?:number;code?:string;reason?:string;traceId?:string};
 type ApiCheck={phase:RequestPhase;at:string;durationMs:number;serverDurationMs?:number;httpStatus?:number;code?:string;traceId?:string};
 type StreamTiming={openedAt?:string;receivedAt?:string;disconnectedAt?:string;reconnects:number};
@@ -84,14 +84,14 @@ const errorLabels:Record<string,string>={
 };
 const examples={consult:'为什么这份计划还有需求未排入？',plan:'优先排入 DE400025，可以调整其他已排任务。',rule:'如何增加一条减少换型清洗的排程规则？'};
 const inProgress=new Set(['submitting','waiting','calculating']);
-const date=(at:string)=>new Date(at).toLocaleString('zh-CN',{hour12:false});
 const turnProgress:Record<string,number>={submitting:0,waiting:1,unconfirmed:1,calculating:2,completed:3,failed:3};
 function mergeTurns(turns:Turn[],incoming:Turn[]){
  const byId=new Map(turns.map(turn=>[turn.id,turn]));
  for(const turn of incoming){
   const previous=byId.get(turn.id);
   if(!previous||previous.updatedAt<turn.updatedAt||
-   previous.updatedAt===turn.updatedAt&&turnProgress[previous.status]<turnProgress[turn.status])byId.set(turn.id,turn);
+   previous.updatedAt===turn.updatedAt&&(turnProgress[previous.status]<turnProgress[turn.status]||
+    previous.status===turn.status&&!previous.deliveryId&&turn.deliveryId))byId.set(turn.id,turn);
  }
  if(byId.size===turns.length&&turns.every(turn=>byId.get(turn.id)===turn))return turns;
  return [...byId.values()].sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
@@ -108,34 +108,22 @@ export function AssistantReplyStats({stats,localExecution}:{stats?:ReplyStats;lo
   [stats?.inputTokens!==undefined?'输入 '+count(stats.inputTokens)+' Token':null,
    stats?.outputTokens!==undefined?'输出 '+count(stats.outputTokens)+' Token':null].filter(Boolean).join(' · ')||'Credit 和 Token 均未上报';
  return <p className="aps-ai-reply-stats" aria-label="本轮统计">
-  {!localExecution&&<span>{stats?.durationMs!==undefined?'思考时间 '+seconds(stats.durationMs):'思考时间未提供'}</span>}
+  {!localExecution&&stats?.durationMs!==undefined&&<span>思考时间 {seconds(stats.durationMs)}</span>}
   {!localExecution&&stats?.durationMs===undefined&&stats?.elapsedMs!==undefined&&<span>总用时 {seconds(stats.elapsedMs)}（含等待）</span>}
   {stats?.executionMs!==undefined&&<span>试排耗时 {seconds(stats.executionMs)}</span>}
   <span>{usage}</span>
  </p>;
 }
-function SavedReports({api,query}:{api:QueryApi;query:string}){
- const [items,setItems]=useState<any[]>(),[selection,setSelection]=useState<{id:string;offset:number}>(),[report,setReport]=useState<any>(),[error,setError]=useState('');
- useEffect(()=>{let live=true;api('/workbooks/schedule-analysis'+query).then(result=>{
-  if(!live)return;
-  setItems(result.history.filter((item:any)=>item.status==='completed'));
-  if(result.completed)setSelection({id:result.completed.id,offset:0});
- }).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[api,query]);
- useEffect(()=>{if(!selection)return;let live=true;setReport(undefined);api('/workbooks/schedule-analysis/'+encodeURIComponent(selection.id)+query+'&offset='+selection.offset)
-  .then(value=>{if(live)setReport(value);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[api,query,selection]);
- return <section className="aps-ai-diagnostics" aria-label="既有分析报告">
-  {error?<p role="alert">{error}</p>:!items?<p role="status">正在读取历史分析…</p>:!items.length?<p>当前运行暂无历史分析报告。</p>:
-   <label>分析版本 <select value={selection?.id} onChange={e=>{setError('');setSelection({id:e.target.value,offset:0});}}>
-    {items.map(item=><option key={item.id} value={item.id}>R{item.revision} · {date(item.finishedAt)}</option>)}
-   </select></label>}
-  {report&&<><h3>{report.overview}</h3>{report.rows.map((row:any)=><details key={row.demandId}>
-   <summary>{row.demandId} · {row.headline}</summary><p>{row.bottleneck}</p><p>{row.evidence}</p><p>{row.suggestion}</p><p>{row.verification}</p>
-  </details>)}<button disabled={!report.offset} onClick={()=>setSelection({id:report.id,offset:Math.max(0,report.offset-50)})}>上一页</button>
-  <button disabled={report.nextOffset===null} onClick={()=>setSelection({id:report.id,offset:report.nextOffset})}>下一页</button></>}
- </section>;
+const toolbarIcons={
+ refresh:<path d="M20 7v5h-5M4 17v-5h5m-4.2-2A7.5 7.5 0 0 1 18 7.5l2 4.5M4 12l2 4.5A7.5 7.5 0 0 0 19.2 14"/>,
+ diagnostics:<><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M6 12h3l2-4 2.5 8 2-4H18"/></>,
+ minimize:<path d="M5 16h14"/>,
+};
+function ToolbarIcon({name}:{name:keyof typeof toolbarIcons}){
+ return <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{toolbarIcons[name]}</svg>;
 }
 export function ScheduleAssistantDiagnostics({identity,pageLabel,planLabel,currentRunId,connection,historyCheck,stream,streamTiming,apiChecks=[],sessionId,turn,failure,onRefresh}: {
- identity:Pick<QueryIdentity,'version'|'runId'>&Partial<Pick<QueryIdentity,'datasetId'|'inputHash'|'resultHash'>>;
+ identity:Partial<Pick<QueryIdentity,'version'|'runId'|'datasetId'|'inputHash'|'resultHash'>>;
  pageLabel?:string;planLabel?:string;currentRunId?:string;connection?:Connection;historyCheck:'pending'|'passed'|'failed';stream:string;streamTiming?:StreamTiming;apiChecks?:ApiCheck[];
  sessionId?:string;turn?:Turn;failure?:PageFailure;onRefresh:()=>void;
 }){
@@ -155,7 +143,7 @@ export function ScheduleAssistantDiagnostics({identity,pageLabel,planLabel,curre
   <h3>页面与排程</h3>
   <dl>
    <dt>当前页面</dt><dd>{pageLabel||'排程结果'}</dd>
-   <dt>数据集 / 版本</dt><dd><code>{identity.datasetId||'—'}</code> · V{identity.version}</dd>
+   <dt>数据集 / 版本</dt><dd><code>{identity.datasetId||'—'}</code> · {identity.version===undefined?'—':'V'+identity.version}</dd>
    {planLabel&&planLabel!=='V'+identity.version&&<><dt>排程版本</dt><dd>{planLabel}</dd></>}
    <dt>冻结运行</dt><dd><code>{identity.runId||'—'}</code></dd>
    {currentRunId&&currentRunId!==identity.runId&&<><dt>页面当前运行</dt><dd><code>{currentRunId}</code></dd></>}
@@ -214,9 +202,11 @@ export function ScheduleAssistantDiagnostics({identity,pageLabel,planLabel,curre
   <button type="button" onClick={onRefresh}>重新检查通道</button>
  </section>;
 }
-export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planId=currentRunId,pageLabel,planLabel,onRun}:{api:QueryApi;identity:QueryIdentity;currentRunId?:string;planId?:string;pageLabel?:string;planLabel?:string;canWrite?:boolean;onRun?:(run:any)=>void}){
+type SelectedRun={id:string;datasetId:string;version:number;inputHash:string;resultHash:string};
+export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPlan,onRun,openSignal=0}:{api:QueryApi;run?:SelectedRun;planId:string;pageLabel:string;planLabel?:string;onSelectPlan:()=>void;onRun:(run:any)=>void;openSignal?:number}){
  const [opened,setOpened]=useState(false),[minimized,setMinimized]=useState(false);
- const [bounds,setBounds]=useState<WindowBounds>(),[panel,setPanel]=useState<'chat'|'diagnostics'|'history'>('chat'),[connection,setConnection]=useState<Connection>();
+ const [bounds,setBounds]=useState<WindowBounds>(),[panel,setPanel]=useState<'chat'|'diagnostics'>('chat'),[connection,setConnection]=useState<Connection>();
+ const [loadedContext,setLoadedContext]=useState<{path:string;identity?:QueryIdentity;failed?:boolean}>();
  const [turns,setTurns]=useState<Turn[]>([]),[mode,setMode]=useState<Mode>('consult'),[text,setText]=useState(''),[allowMove,setAllowMove]=useState(false);
  const [images,setImages]=useState<DraftImage[]>([]);
  const [rights,setRights]=useState({canPlan:false,canApply:false}),[stream,setStream]=useState('未连接');
@@ -227,13 +217,17 @@ export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planI
  const [pageFailure,setPageFailure]=useState<PageFailure>(),[diagnosticTurnId,setDiagnosticTurnId]=useState<string>();
  const [busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
  const dialogId=useId(),title=dialogId+'-title',composer=useRef<HTMLTextAreaElement>(null),historyBox=useRef<HTMLDivElement>(null),sending=useRef(false),alive=useRef(false);
- const windowRef=useRef<HTMLElement>(null),gesture=useRef<WindowGesture>(),minimizeButton=useRef<HTMLButtonElement>(null),restoreButton=useRef<HTMLButtonElement>(null);
+ const windowRef=useRef<HTMLElement>(null),gesture=useRef<WindowGesture>(),diagnosticsButton=useRef<HTMLButtonElement>(null),restoreButton=useRef<HTMLButtonElement>(null);
  const refreshHistory=useRef<()=>void>();
  const directRequests=useRef(new Set<string>()),openedRuns=useRef(new Set<string>());
  const onRunRef=useRef(onRun);
  onRunRef.current=onRun;
- const contextReady=currentRunId===identity.runId;
- const identityQuery='?identity='+encodeURIComponent(JSON.stringify(identity));
+ const currentRunId=run?.id,inputHash=run?.inputHash,resultHash=run?.resultHash;
+ const contextPath=run?equipmentContextUrl({datasetId:run.datasetId,version:run.version,runId:run.id}):undefined;
+ const identity=loadedContext?.path===contextPath&&loadedContext?.identity?.inputHash===inputHash&&loadedContext?.identity?.resultHash===resultHash?loadedContext?.identity:undefined;
+ const contextFailed=!!loadedContext?.failed&&loadedContext.path===contextPath;
+ const contextReady=!!identity;
+ const identityQuery=identity?'?identity='+encodeURIComponent(JSON.stringify(identity)):undefined;
  const checkedApi=useCallback(async(phase:RequestPhase,path:string,body?:object)=>{
   const start=performance.now();
   function remember({httpStatus,code,traceId,serverDurationMs}:Partial<ApiCheck>){
@@ -255,12 +249,25 @@ export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planI
   alive.current=true;return()=>{alive.current=false;};
  },[]);
  useEffect(()=>{
-  if(!opened)return;
+  if(!opened||!contextPath)return;
+  let current=true;
+  setLoadedContext(previous=>previous?.path===contextPath&&previous.failed?undefined:previous);
+  checkedApi('排程上下文',contextPath).then(({identity:resolved})=>{
+   if(!current)return;
+   if(!resolved||resolved.runId!==currentRunId||resolved.inputHash!==inputHash||resolved.resultHash!==resultHash)
+    throw Error('当前排程与读取的结果不一致，请刷新对话。');
+   setLoadedContext({path:contextPath,identity:resolved});
+  }).catch(e=>{if(current){setLoadedContext({path:contextPath,failed:true});showError(e,'排程上下文');}});
+  return()=>{current=false;};
+ },[opened,refresh,contextPath,currentRunId,inputHash,resultHash,checkedApi,showError]);
+ useEffect(()=>{
+  if(!opened||!identityQuery)return;
+  const query=identityQuery;
   let current=true,events:EventSource|undefined,phase:RequestPhase='通道配置';
   async function readHistory(recover=false){
-   const history=await checkedApi('成员与历史',base+'/history'+identityQuery+(recover?'&recover=1':''));
+   const history=await checkedApi('成员与历史',base+'/history'+query+(recover?'&recover=1':''));
    if(!current)return;
-   setHistoryHead({context:identityQuery,runId:history.currentRunId,sessionId:history.sessionId});
+   setHistoryHead({context:query,runId:history.currentRunId,sessionId:history.sessionId});
    setError(previous=>previous?.phase==='成员与历史'?undefined:previous);
    for(const turn of history.turns as Turn[])if(['direct-plan','apply-plan'].includes(turn.mode)&&(inProgress.has(turn.status)||turn.status==='unconfirmed'))directRequests.current.add(turn.id);
    setHistoryCheck('passed');
@@ -287,7 +294,7 @@ export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planI
    const history=await readHistory();
    if(!current)return;
    phase='结果连接';
-   events=new EventSource(appPath('/api'+base+'/events'+identityQuery));
+   events=new EventSource(appPath('/api'+base+'/events'+query));
    refreshHistory.current=syncHistory;
    let reconnecting=false;
    events.onopen=()=>{
@@ -318,25 +325,26 @@ export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planI
   })().catch(e=>{if(current){if(phase==='成员与历史')setHistoryCheck('failed');setStream('连接失败');showError(e,phase);}});
   return()=>{current=false;refreshHistory.current=undefined;events?.close();document.removeEventListener('visibilitychange',syncWhenVisible);};
  },[opened,refresh,checkedApi,identityQuery,showError]);
- const appliedTurns=turns.filter(t=>directRequests.current.has(t.id)&&t.sourceRunId===identity.runId&&t.reply?.applied);
- const activeResultId=contextReady&&(appliedTurns[appliedTurns.length-1]?.reply?.runId||
-  (historyHead?.context===identityQuery?historyHead.runId:undefined));
+ const currentHead=historyHead?.context===identityQuery?historyHead:undefined;
+ const appliedTurns=turns.filter(t=>directRequests.current.has(t.id)&&t.sourceRunId===currentRunId&&t.reply?.applied);
+ const activeResultId=contextReady&&(appliedTurns[appliedTurns.length-1]?.reply?.runId||currentHead?.runId);
+ const datasetId=identity?.datasetId,version=identity?.version;
  useEffect(()=>{
-  if(!activeResultId||activeResultId===currentRunId||!onRunRef.current||openedRuns.current.has(activeResultId))return;
+  if(!activeResultId||activeResultId===currentRunId||openedRuns.current.has(activeResultId))return;
   let current=true;
   checkedApi('打开排程','/workbooks/runs/'+encodeURIComponent(activeResultId)+'?view=workbench').then(run=>{
    if(!current)return;
-   if(run.id!==activeResultId||run.datasetId!==identity.datasetId||run.version!==identity.version||
+   if(run.id!==activeResultId||run.datasetId!==datasetId||run.version!==version||
     run.assistantSourceRunId!==planId||!run.assistantAppliedAt||!run.result)
     throw Error('无法确认新排程的来源，请从排程结果中重新打开。');
    openedRuns.current.add(activeResultId);
-   onRunRef.current?.(run);
+   onRunRef.current(run);
   }).catch(error=>{if(current)showError(error,'打开排程');});
   return()=>{current=false;};
- },[checkedApi,activeResultId,currentRunId,identity.datasetId,identity.version,planId,showError]);
+ },[checkedApi,activeResultId,currentRunId,datasetId,version,planId,showError]);
  useEffect(()=>{
-  if(opened)(minimized?restoreButton.current:panel==='chat'?composer.current:minimizeButton.current)?.focus();
- },[opened,minimized,panel]);
+  if(opened)(minimized?restoreButton.current:panel==='chat'?composer.current??windowRef.current:diagnosticsButton.current)?.focus({preventScroll:true});
+ },[opened,minimized,panel,contextReady]);
  useEffect(()=>{
   const el=historyBox.current;if(el&&!minimized)el.scrollTop=el.scrollHeight;
  },[turns,opened,minimized,panel]);
@@ -372,6 +380,7 @@ export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planI
   setOpened(true);
   restoreWindow();
  }
+ useEffect(()=>{if(openSignal>0)showPanel('chat');},[openSignal]);
  function restoreWindow(){
   if(minimized)refreshHistory.current?.();
   setMinimized(false);
@@ -423,7 +432,7 @@ export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planI
   addImages(files);
  }
  async function send(proposal?:Turn){
-  if(sending.current||pending||!connection?.available||proposal&&!inCurrentRun(proposal)||(!proposal&&(!canSendContent||mode==='plan'&&!rights.canPlan)))return;
+  if(!identity||sending.current||pending||!connection?.available||proposal&&!inCurrentRun(proposal)||(!proposal&&(!canSendContent||mode==='plan'&&!rights.canPlan)))return;
   sending.current=true;setBusy(true);setError(undefined);
   const entered=text.trim();
   let requestId:string|undefined;
@@ -434,6 +443,7 @@ export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planI
    const turn=await checkedApi('发送消息',base+'/turns',{id:requestId,identity,mode:proposal?(proposal.mode==='plan'?'apply-plan':'apply'):mode,
     ...(proposal?{proposalId:proposal.id}:{text:entered,allowMove:mode==='plan'&&allowMove,...(attachments.length?{images:attachments}:{})})}) as Turn;
    if(!alive.current)return;
+   if(turn.mode==='direct-plan'||turn.mode==='apply-plan')directRequests.current.add(turn.id);
    setTurns(items=>mergeTurns(items,[turn]));
    if(!proposal&&turn.status!=='failed'){
     setText(value=>value.trim()===entered?'':value);
@@ -445,34 +455,34 @@ export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planI
  async function openRun(runId:string){
   try{
    const run=await checkedApi('打开排程','/workbooks/runs/'+encodeURIComponent(runId)+'?view=workbench');
-   onRun?.(run);
-  }catch(e){showError(e,'打开排程');}
+   if(alive.current)onRunRef.current(run);
+  }catch(e){if(alive.current)showError(e,'打开排程');}
  }
  const diagnosticTurn=turns.find(turn=>turn.id===diagnosticTurnId)??turns[turns.length-1];
- return <>
-  <div className="schedule-ai-actions">
-   <button type="button" aria-controls={opened?dialogId:undefined} aria-expanded={opened&&!minimized} onClick={()=>showPanel('chat')}>AI分析与建议</button>
-   <button type="button" onClick={()=>showPanel('diagnostics')}>诊断信息</button>
-  </div>
-  {opened&&createPortal(<>
-   <aside id={dialogId} ref={windowRef} className="aps-ai-window" hidden={minimized} role="dialog" aria-modal="false" aria-labelledby={title}
+ const sessionId=currentHead?.sessionId;
+ if(typeof document==='undefined')return null;
+ return createPortal(<>
+   {opened&&<aside id={dialogId} ref={windowRef} className="aps-ai-window" hidden={minimized} tabIndex={-1} role="dialog" aria-modal="false" aria-labelledby={title}
     style={bounds?{...bounds,right:'auto',bottom:'auto'}:undefined}
     onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();minimizeWindow();}}}>
    <header onPointerDown={e=>{if(!(e.target as HTMLElement).closest('button'))beginGesture(e,'move');}}>
     <div className="aps-ai-window-title" tabIndex={0} role="group" aria-label="移动AI助手窗口，使用方向键" title="拖动标题移动窗口" onKeyDown={e=>adjustWithArrowKey(e,'move')}>
-     <h2 id={title}>AI助手</h2><p>当前排程 · V{identity.version} · APS-Test2</p>
+     <AgentIcon/><div><h2 id={title}>AI排程助手</h2><p>{pageLabel}{planLabel&&<> · {planLabel}</>}{sessionId&&<> · 对话 <code title={sessionId}>{sessionId.slice(9,21)}</code></>}</p></div>
     </div>
     <div className="aps-ai-window-actions">
-     <button type="button" onClick={recheck}>刷新对话</button>
-     {panel==='chat'?<><button type="button" onClick={()=>setPanel('history')}>历史报告</button>
-      <button type="button" onClick={()=>showPanel('diagnostics')}>诊断信息</button></>:<button type="button" onClick={()=>setPanel('chat')}>返回对话</button>}
-     <button type="button" ref={minimizeButton} aria-label="最小化AI助手" title="最小化（Esc）" onClick={minimizeWindow}>最小化</button>
+     <button type="button" aria-label="刷新对话" title="刷新对话" onClick={recheck}><ToolbarIcon name="refresh"/></button>
+     <button type="button" ref={diagnosticsButton} aria-label="诊断工具" title={panel==='chat'?'诊断工具':'返回对话'} aria-pressed={panel==='diagnostics'}
+      onClick={()=>showPanel(panel==='chat'?'diagnostics':'chat')}><ToolbarIcon name="diagnostics"/></button>
+     <button type="button" aria-label="最小化" title="最小化（Esc）" onClick={minimizeWindow}><ToolbarIcon name="minimize"/></button>
     </div>
    </header>
-   {panel==='history'?<SavedReports api={api} query={identityQuery}/>:panel==='diagnostics'?
-    <ScheduleAssistantDiagnostics identity={identity} pageLabel={pageLabel} planLabel={planLabel} currentRunId={currentRunId} connection={connection}
+   {panel==='diagnostics'?
+    <ScheduleAssistantDiagnostics identity={identity??{...run,runId:currentRunId}} pageLabel={pageLabel} planLabel={planLabel} currentRunId={currentRunId} connection={connection}
      historyCheck={historyCheck} stream={stream} streamTiming={streamTiming} apiChecks={apiChecks}
-     sessionId={historyHead?.context===identityQuery?historyHead.sessionId:undefined} turn={diagnosticTurn} failure={pageFailure} onRefresh={recheck}/>:<>
+     sessionId={sessionId} turn={diagnosticTurn} failure={pageFailure} onRefresh={recheck}/>:!run?<div className="aps-ai-thread"><div className="aps-ai-empty">
+      <p>请先选择一个已保存的排程结果，再咨询或调整排程。</p>
+      <button type="button" onClick={()=>{minimizeWindow();onSelectPlan();}}>去选择排程</button>
+     </div></div>:!identity?<p className="aps-ai-notice" role={contextFailed?'alert':'status'}>{contextFailed?error?.message||'无法读取当前排程，请刷新对话。':'正在读取当前排程…'}</p>:<>
     {connection&&!connection.available&&<p role="status" className="aps-ai-notice">{connection.message}</p>}
     <div className="aps-ai-thread" ref={historyBox} aria-label="对话记录" role="log">
      {!turns.length&&<div className="aps-ai-empty"><h3>今天想处理什么排程问题？</h3>
@@ -509,8 +519,9 @@ export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planI
          :rights.canApply?<button type="button" className="aps-ai-confirm" disabled={pending} onClick={()=>void send(turn)}>确认执行</button>
           :<span className="aps-ai-confirmed">规则执行需要管理员确认</span>
        )}
-       {onRun&&turn.reply?.state==='updated'&&turn.reply.runId&&(turn.reply.runId===currentRunId?
+       {turn.reply?.state==='updated'&&turn.reply.runId&&(turn.reply.runId===currentRunId?
         <span className="aps-ai-confirmed">已切换到此排程</span>:<button type="button" className="aps-ai-confirm" onClick={()=>void openRun(turn.reply!.runId!)}>查看更新后的排程</button>)}
+       {turn.deliveryId&&<p className="aps-ai-turn-status">工作区投递编号 <code>{turn.deliveryId}</code></p>}
        {turn.reply&&['completed','failed'].includes(turn.status)&&<AssistantReplyStats stats={turn.replyStats} localExecution={turn.localExecution}/>}
       </div>
      </article>)}
@@ -523,7 +534,7 @@ export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planI
      {mode==='plan'&&<label className="aps-ai-checkbox"><input type="checkbox" checked={allowMove} onChange={e=>setAllowMove(e.target.checked)}/>允许调整其他已排任务</label>}
      {mode==='plan'&&requestsImmediatePlan(text)&&<small>发送后直接试排，校验通过即切换到新排程。</small>}
      {mode==='plan'&&stream==='已连接'&&!rights.canPlan&&<small>当前账号可以查询排程。调整计划需要排程维护权限。</small>}
-     {mode==='rule'&&<small>先给出建议和影响，确认后执行。</small>}
+     {mode==='rule'&&<small>已有明确建议时，可直接回复「按这条建议执行」。</small>}
      {!!images.length&&<ul className="aps-ai-screenshots" aria-label="待发送图片">
       {images.map((image,index)=><ScreenshotPreview key={image.id} file={image.file} label={'截图 '+(index+1)} busy={busy}
        onRemove={()=>setImages(items=>items.filter(item=>item.id!==image.id))}/>)}
@@ -540,8 +551,8 @@ export function ScheduleAnalysis({api,identity,currentRunId=identity.runId,planI
     onPointerDown={e=>beginGesture(e,'resize-top-left')} onKeyDown={e=>adjustWithArrowKey(e,'resize-top-left')}/>
    <button type="button" className="aps-ai-resize-handle aps-ai-resize-bottom-right" aria-label="从右下角调整AI助手窗口大小" title="拖动调整大小，或使用方向键"
     onPointerDown={e=>beginGesture(e,'resize-bottom-right')} onKeyDown={e=>adjustWithArrowKey(e,'resize-bottom-right')}/>
-   </aside>
-   {minimized&&<button type="button" className="aps-ai-window-restore" ref={restoreButton} aria-controls={dialogId} onClick={restoreWindow}>恢复 AI 助手</button>}
-  </>,document.body)}
- </>;
+   </aside>}
+   {(!opened||minimized)&&<button type="button" className="aps-ai-window-restore" ref={restoreButton} aria-controls={opened?dialogId:undefined} aria-expanded="false" aria-haspopup="dialog"
+    onClick={()=>opened?restoreWindow():showPanel('chat')}><AgentIcon/>AI排程助手</button>}
+  </>,document.body);
 }

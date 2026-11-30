@@ -23,7 +23,7 @@ const retryablePlanErrors=new Set(['PLAN_INTERRUPTED','PLAN_EXECUTION_FAILED']);
 const problem=(status,code,message)=>Object.assign(Error(message),{status,code});
 const key=(...items)=>createHash('sha256').update(JSON.stringify(items)).digest('hex');
 const time=()=>new Date().toISOString();
-const effects={consult:['answer','blocked'],plan:['replan','blocked'],'apply-plan':['replan','blocked'],'direct-plan':['replan','blocked'],rule:['proposal','blocked'],apply:['applied','blocked']};
+const effects={consult:['answer','blocked'],plan:['replan','blocked'],'apply-plan':['replan','blocked'],'direct-plan':['replan','blocked'],rule:['proposal','answer','blocked'],apply:['applied','blocked']};
 const demandTokens=text=>new Set(text.toUpperCase().match(/[A-Z0-9][A-Z0-9_-]*/g));
 
 function runStatistics(event={},sentAt,receivedAt){
@@ -208,8 +208,8 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   const matchesProposal=proposal?.mode==='plan'&&proposal.status==='completed'&&
    proposal.reply?.state==='replan'&&proposal.actor===job.actor&&proposal.identity.fingerprint===job.identity.fingerprint&&
    proposal.allowMove===job.allowMove&&JSON.stringify(job.targets)===JSON.stringify(proposal.targets);
-  const matchesApproval=job.mode==='direct-plan'?requestsImmediatePlan(job.text)&&
-   (job.proposalId?approvesPreviousPlan(job.text)&&matchesProposal:true):matchesProposal;
+  const matchesApproval=job.mode==='direct-plan'?
+   (job.proposalId?approvesPreviousPlan(job.text)&&matchesProposal:requestsImmediatePlan(job.text)):matchesProposal;
   if(job.approvalId!==job.id||!job.confirmedAt||!matchesApproval||!job.targets?.length||
      store&&(member?.status!=='active'||!rights(member,'apply-plan')))
    return save({...job,status:'failed',code:'ASSISTANT_APPROVAL_INVALID'});
@@ -279,15 +279,17 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    });
    const traceId=response.headers.get('x-request-id')||response.headers.get('x-trace-id');
    dispatchInfo={httpStatus:response.status,...timing(),...(/^(?!ak_|sk_)[\w-]{1,100}$/i.test(traceId||'')?{traceId}:{})};
-   const latest=read(job.id);
-   if(latest.status!=='submitting')return latest;
    if(!response.ok){
+    const latest=read(job.id);
+    if(latest.status!=='submitting')return latest;
     const known=response.status>=400&&response.status<500;
     return save({...latest,dispatchInfo,status:known?'failed':'unconfirmed',code:'WORKSPACE_HTTP_'+response.status});
    }
    const result=await response.json(),current=read(job.id);
-   if(current.status!=='submitting')return current;
-   if(typeof result.id!=='string'||!deliveryPattern.test(result.id))return save({...current,dispatchInfo,status:'unconfirmed',code:'MISSING_WORKSPACE_RECEIPT'});
+   if(typeof result.id!=='string'||!deliveryPattern.test(result.id))return current.status==='submitting'
+    ?save({...current,dispatchInfo,status:'unconfirmed',code:'MISSING_WORKSPACE_RECEIPT'}):current;
+   // The result callback may finish this turn before the queued response arrives.
+   if(current.status!=='submitting')return current.deliveryId?current:save({...current,dispatchInfo,deliveryId:result.id});
    return save({...current,dispatchInfo,status:'waiting',deliveryId:result.id});
   }catch(error){
    dispatchInfo={...timing(),...dispatchInfo,
@@ -341,8 +343,6 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    if(!isTrustedWrite(req))throw problem(403,'ASSISTANT_CSRF','请从工作台提交问题。');
    const {id,identity:ref,mode,proposalId,allowMove:requestedMove=false}=req.body,user=req.apsAssistant;
    const text=typeof req.body.text==='string'?req.body.text.trim():'';
-   const direct=mode==='plan'&&requestsImmediatePlan(text),workMode=direct?'direct-plan':mode;
-   const previousPlan=direct&&approvesPreviousPlan(text);
    const confirmation=mode==='apply'||mode==='apply-plan';
    if(typeof id!=='string'||!uuid.test(id)||!Object.hasOwn(effects,mode)||mode==='direct-plan'||typeof requestedMove!=='boolean'||
     (confirmation?!uuid.test(String(proposalId||''))||requestedMove||!!text||req.body.images!==undefined:
@@ -356,45 +356,68 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const imageFiles=images.length?images.map(image=>image.name):undefined;
    const imageFingerprint=images.length?key(...images.map(image=>[image.type,image.digest])):undefined;
    const question=text||(!confirmation?'请结合当前排程分析截图。':'');
+   const requestFingerprint=key(mode,proposalId,requestedMove,text,imageFingerprint);
    const prior=read(id);
    if(prior){
-    if(prior.actor!==user.actor||prior.identity.fingerprint!==v.identity.fingerprint||prior.mode!==workMode||
-     !previousPlan&&prior.proposalId!==proposalId||!confirmation&&(prior.text!==question||prior.imageFingerprint!==imageFingerprint||
-      !previousPlan&&prior.allowMove!==requestedMove))
+    const legacyPlan=prior.mode==='direct-plan'&&mode==='plan';
+    const legacyPrevious=legacyPlan&&prior.proposalId&&approvesPreviousPlan(text);
+    const sameInput=prior.requestFingerprint?prior.requestFingerprint===requestFingerprint:
+     (prior.mode===mode||legacyPlan)&&(legacyPrevious||prior.proposalId===proposalId)&&
+     (confirmation||prior.text===question&&prior.imageFingerprint===imageFingerprint&&(legacyPrevious||prior.allowMove===requestedMove));
+    if(prior.actor!==user.actor||prior.identity.fingerprint!==v.identity.fingerprint||!sameInput)
      throw problem(409,'ASSISTANT_REQUEST_CONFLICT','请求已存在，请刷新当前对话。');
     return res.json(visible(prior));
    }
    const scope=planSession(user.actor,v),history=session(scope);
    if(history.some(j=>busy.has(j.status)&&j.status!=='unconfirmed'))throw problem(409,'ASSISTANT_BUSY','APS-Test2 正在处理本对话的上一条请求。');
-   const planConfirmation=mode==='apply-plan';
+   const compatible=history.filter(j=>j.identity.fingerprint===v.identity.fingerprint);
+   const isProposal=(job,kind)=>job.mode===kind&&job.status==='completed'&&
+    (kind==='plan'?job.reply?.state==='replan'&&job.targets?.length:job.reply?.state==='proposal');
+   const alreadyHandled=proposal=>history.some(j=>j.proposalId===proposal.id&&
+    !(proposal.mode==='plan'&&j.status==='failed'&&retryablePlanErrors.has(j.code)));
+   const textApproval=!confirmation&&approvesPreviousPlan(text);
+   let proposal;
+   if(confirmation)proposal=compatible.find(j=>j.id===proposalId&&isProposal(j,mode==='apply-plan'?'plan':'rule'));
+   if(textApproval){
+    const kinds=mode==='consult'?['plan','rule']:[mode];
+    const latest=kinds.map(kind=>compatible.findLast(j=>isProposal(j,kind))).filter(Boolean);
+    const pending=latest.filter(item=>!alreadyHandled(item));
+    if(pending.length>1||pending.length===1&&latest.some(item=>item.createdAt>pending[0].createdAt))
+     throw problem(409,'ASSISTANT_APPROVAL_AMBIGUOUS','当前对话有不同的方案，请选择要执行的那一条。');
+    proposal=pending[0]??latest[0];
+    if(!proposal)throw problem(409,'ASSISTANT_APPROVAL_REQUIRED','当前排程还没有可执行的建议，请先取得具体方案。');
+   }
+   if((confirmation||textApproval)&&(!proposal||alreadyHandled(proposal)))
+    throw problem(409,'ASSISTANT_PROPOSAL_INVALID','建议已执行或已失效，请查看对话中的最新状态。');
+   const direct=mode==='plan'&&!textApproval&&requestsImmediatePlan(text);
+   const workMode=textApproval?(proposal.mode==='rule'?'apply':'direct-plan'):direct?'direct-plan':mode;
+   const planConfirmation=workMode==='apply-plan'||!!proposal&&workMode==='direct-plan';
+   if(!rights(user,workMode==='direct-plan'?'apply-plan':workMode))
+    throw problem(403,'ASSISTANT_ACTION','当前账号无权执行这项操作。');
    if(mode==='plan'||planConfirmation){
     if(scope.current?.id!==v.run.id)throw problem(409,'ASSISTANT_PLAN_CHANGED','当前排程已有更新，请打开更新后的结果再试排。');
     const protection=assistantPlanProtection(workbook,v.run,v.input);
     if(protection)throw problem(422,'ASSISTANT_PLAN_PROTECTED',protection);
    }
-   const compatible=history.filter(j=>j.identity.fingerprint===v.identity.fingerprint);
-   const proposal=previousPlan?compatible.findLast(j=>j.mode==='plan'&&j.status==='completed'&&j.reply?.state==='replan'&&j.targets?.length):
-    confirmation?compatible.find(j=>j.id===proposalId&&j.status==='completed'&&
-     (planConfirmation?j.mode==='plan'&&j.reply?.state==='replan':j.mode==='rule'&&j.reply?.state==='proposal')):null;
-   if((confirmation||previousPlan)&&(!proposal||history.some(j=>j.proposalId===proposal.id&&
-    !(j.status==='failed'&&retryablePlanErrors.has(j.code)&&(planConfirmation||previousPlan)))))
-    throw problem(409,'ASSISTANT_PROPOSAL_INVALID','建议已执行或已失效，请查看对话中的最新状态。');
-   const targets=planConfirmation||previousPlan?proposal.targets:mode==='plan'?planTargets(v.run.result.demandResults,text):[];
+   const targets=planConfirmation?proposal.targets:mode==='plan'?planTargets(v.run.result.demandResults,text):[];
+   if(textApproval&&planConfirmation&&planTargets(v.run.result.demandResults,text).some(id=>!targets.includes(id)))
+    throw problem(409,'ASSISTANT_APPROVAL_SCOPE_CHANGED','本条消息提到了原建议范围外的需求，请先更新方案。');
    if(direct&&!targets.length)throw problem(422,'ASSISTANT_DEMAND_REQUIRED','请明确要调整的需求编号，或在对话中先取得调整建议。');
-   const allowMove=planConfirmation||previousPlan?proposal.allowMove:requestedMove;
+   const allowMove=planConfirmation?proposal.allowMove:requestedMove;
    const confirmedAt=proposal||direct?time():undefined;
-   if(planConfirmation||previousPlan){
-    const executing=startExecution({id,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,
-     proposalId:proposal.id,approvalId:id,confirmedAt,text:previousPlan?question:'确认调整排程 · '+targets.join('、'),imageFiles,imageFingerprint,
+   if(planConfirmation){
+    const executing=startExecution({id,requestFingerprint,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,
+     proposalId:proposal.id,approvalId:id,confirmedAt,text:textApproval?question:'确认调整排程 · '+targets.join('、'),imageFiles,imageFingerprint,
      createdAt:confirmedAt,sessionId:scope.id,localExecution:true},proposal.reply);
     return res.status(202).json(visible(executing));
    }
    const prompt=assistantInstruction({mode:workMode,text:proposal?.text||question,context:payloadContext(v,proposal?.text||text,targets),targets,allowMove,imageFiles,
-    approved:confirmedAt?{id,confirmedAt,...(proposal?{proposalId:proposal.id,reply:proposal.reply}:{}),...(direct?{source:'message'}:{})}:undefined,
+    approved:confirmedAt?{id,confirmedAt,...(proposal?{proposalId:proposal.id,reply:proposal.reply}:{}),
+     ...(direct||textApproval?{source:'message',confirmationText:text}:{source:'button'})}:undefined,
     sessionId:scope.id,history:history.filter(j=>j.status==='completed').slice(-6).map(j=>({question:j.text,summary:j.reply?.summary}))});
    if(Buffer.byteLength(prompt)>32*1024)throw problem(422,'ASSISTANT_INPUT_TOO_LARGE','问题和相关资料较多，请缩短本次问题。');
-   const job=save({id,sessionId:scope.id,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,proposalId:proposal?.id,approvalId:confirmedAt?id:undefined,confirmedAt,
-    text:planConfirmation?'确认调整排程 · '+targets.join('、'):mode==='apply'?'确认执行本条规则建议':question,imageFiles,imageFingerprint,createdAt:time(),status:'submitting'});
+   const job=save({id,requestFingerprint,sessionId:scope.id,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,proposalId:proposal?.id,approvalId:confirmedAt?id:undefined,confirmedAt,
+    text:mode==='apply'?'确认执行本条规则建议':question,imageFiles,imageFingerprint,createdAt:time(),status:'submitting'});
    res.status(202).json(visible(await dispatch(job,prompt,images)));
   }));
  }

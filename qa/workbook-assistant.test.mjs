@@ -13,6 +13,19 @@ import {createWorkbookRouter} from '../server/workbook-router.mjs';
 import {calculateWorkbook} from '../server/workbook-plan.mjs';
 import {hash} from '../server/workbook-model.mjs';
 import {dayFixture} from './urgent-day-fixture.mjs';
+import {approvesPreviousPlan,requestsImmediatePlan} from '../src/lib/assistant-plan-intent.ts';
+
+test('natural authorization recognizes clear approval and rejects requests for advice',()=>{
+ for(const text of ['执行处理建议','可以执行','现在可以执行','我已经确认执行','请按这条建议执行','我同意按这个方案执行','确认，执行吧','按上一条建议；即刻生效',
+  '之前的对话说已执行。\n我“确认”执行，注意如果修改了代码，请记录影响。'])
+  assert.equal(approvesPreviousPlan(text),true,text);
+ for(const text of ['执行处理建议？','如果验证通过，可以执行。','可以执行，但前提是先校验。','可以执行，但先不要执行。','可以执行，不过先不执行。','不可以执行！',
+  '请看截图，里面写着可以执行。','说明为什么建议执行。','可以执行吗？','我问的是之前执行了吗？'])
+  assert.equal(approvesPreviousPlan(text),false,text);
+ assert.equal(requestsImmediatePlan('请立即排入 N2'),true);
+ assert.equal(requestsImmediatePlan('先排 N2；即刻生效'),true);
+ assert.equal(approvesPreviousPlan('先排 N2；即刻生效'),false);
+});
 
 test('a saved legacy proposal carries its stated priority and delivery protection into confirmation',()=>{
  const run={result:{demandResults:[{id:'DE400058',status:'unplanned'},{id:'DE400060',status:'unplanned'},
@@ -38,7 +51,7 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  fs.writeFileSync(path.join(db,'state.json'),JSON.stringify({datasets:[{id:d.id,versions:[{id:d.id,version:d.version,ref}]}],
   previews:[],records:[],runs:[{id:runId,datasetId:d.id,version:d.version,inputRef:ref,inputHash,resultHash,status:plan.status,selection,result:plan}]}));
  const calls=[],uploadFiles=[],workerResults=new Map(),workerOrders=[];
- let failDispatch=false,loseReceipt=false,timeoutDispatch=false;
+ let failDispatch=false,loseReceipt=false,timeoutDispatch=false,beforeWorkerReceipt;
  const assistant=createWorkbookAssistant({dataDir:dir,env:{APS_DIALOG_WORKSPACE_ID:'APS-Test2',APS_DIALOG_RETURN_WORKSPACE_ID:'APS-Test2',APS_DIALOG_API_KEY:'fixture-secret',PRAETOR_API_URL:'https://example.test',PRAETOR_BASE_PATH:'/praetor',PRAETOR_APP_DEPLOYMENT_GENERATION:'150',PRAETOR_APP_INSTANCE_ID:'lai_fixture'},
   authorize(req,res,next){
    const login=req.get('x-test-user');
@@ -63,6 +76,7 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
    }else body=JSON.parse(options.body);
    calls.push(body);
    assert.equal(body.returnTo.path,assistantCallbackPath);assert.equal(body.returnTo.workspaceId,'APS-Test2');
+   await beforeWorkerReceipt?.(body.correlationId);
    if(timeoutDispatch)throw new DOMException('private network cause','TimeoutError');
   if(loseReceipt)return Response.json({},{status:201});
   return failDispatch?Response.json({error:'private upstream detail'},{status:404,headers:{'x-request-id':'Bearer fixture-secret'}})
@@ -311,7 +325,17 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
 
  const conversational=await submit('plan','想先排 N2 和 N4，允许调整其他需求',{allowMove:true});
  await callback(conversational.job,{state:'replan',summary:'建议先排 N2、N4。'});
+ const naturalRule=await submit('rule','已有排程都保留，建议只补空档。');
+ const ruleSuggestion={state:'proposal',summary:'保留原排程，只补空档。',findings:['同一冻结输入。'],recommendations:['独立校验后记录影响。']};
+ await callback(naturalRule.job,ruleSuggestion);
  const beforeTextApproval=calls.length;
+ const ambiguous=await post({id:randomUUID(),mode:'consult',text:'可以执行'});
+ assert.equal(ambiguous.status,409);
+ assert.equal((await ambiguous.json()).error,'ASSISTANT_APPROVAL_AMBIGUOUS');
+ const changed=await post({id:randomUUID(),mode:'plan',text:'按上一条建议执行，并增加 N1。'});
+ assert.equal(changed.status,409);
+ assert.equal((await changed.json()).error,'ASSISTANT_APPROVAL_SCOPE_CHANGED');
+ assert.equal(calls.length,beforeTextApproval);
  const directText='按上一条建议，即刻生效';
  const direct=await submit('plan',directText);
  assert.equal(direct.job.mode,'direct-plan');
@@ -321,10 +345,48 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  const directDone=await waitForReply(direct.job);
  assert.equal(calls.length,beforeTextApproval);
  assert.match(directDone.reply.summary,/已经全部排入/);
+ const typing=await submit('rule','执行处理建议',{images:[image]});
+ assert.equal(typing.job.mode,'apply');
+ assert.equal(typing.job.proposalId,naturalRule.job.id);
+ assert.equal(typing.job.text,'执行处理建议');
+ assert.equal(calls.length,beforeTextApproval+1);
+ const rulePacket=JSON.parse(calls.at(-1).prompt.split('\n').at(-1));
+ assert.equal(rulePacket.mode,'apply');
+ assert.equal(rulePacket.approved.source,'message');
+ assert.equal(rulePacket.approved.confirmationText,'执行处理建议');
+ assert.deepEqual(rulePacket.approved.reply,ruleSuggestion);
+ assert.deepEqual(rulePacket.imageFiles,['screenshot-1.png']);
+ assert.equal((await post(typing.requestBody)).status,200);
+ assert.equal((await post({...typing.requestBody,id:randomUUID()})).status,409);
+ assert.equal(calls.length,beforeTextApproval+1);
+ assert.equal((await callback(typing.job,{state:'applied',summary:'已按原建议执行。'})).status,204);
+ const nextRule=await submit('rule','测试训练用的新规则。');
+ await callback(nextRule.job,{state:'proposal',summary:'只针对测试范围调整一条规则。'});
+ const inlineApproval='前一次的记录只是核对。\n我“确认”执行，注意如果修改了代码，请记录影响。';
+ const viaConsult=await submit('consult',inlineApproval);
+ assert.equal(viaConsult.job.mode,'apply');
+ assert.equal(viaConsult.job.proposalId,nextRule.job.id);
+ assert.equal((await callback(viaConsult.job,{state:'applied',summary:'已执行。'})).status,204);
+ const queryRule=await submit('rule','可以执行吗？');
+ assert.equal(queryRule.job.mode,'rule');
+ assert.equal((await callback(queryRule.job,{state:'answer',summary:'这是一条说明。'})).status,204);
+ assert.equal((await waitForReply(queryRule.job)).reply.state,'answer');
  const activated=await (await request('/workbooks/datasets/'+d.id+'/workbench?preferredRunId='+runId)).json();
  assert.equal(activated.activeResultRunId,done.reply.runId);
 
  assert.equal((await post({id:randomUUID(),mode:'direct-plan',text:'先排 N2；即刻生效'})).status,422);
+
+ beforeWorkerReceipt=async id=>{
+  assert.equal((await callback({id},{state:'answer',summary:'结果先于提交回执到达。'})).status,204);
+ };
+ const early=await submit('consult','核对提前回传的投递编号');
+ beforeWorkerReceipt=undefined;
+ const earlyHistory=(await history()).find(turn=>turn.id===early.job.id);
+ assert.equal(early.job.deliveryId,'dlv_'+calls.length);
+ assert.equal(earlyHistory.deliveryId,early.job.deliveryId);
+ assert.equal(earlyHistory.status,'completed');
+ assert.equal(earlyHistory.reply.summary,'结果先于提交回执到达。');
+ assert.deepEqual(await history('other'),[]);
 
  failDispatch=true;
  const failed=await submit('consult','测试发送异常');

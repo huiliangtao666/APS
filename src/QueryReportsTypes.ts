@@ -20,6 +20,9 @@ export function queryUrl(kind:string, value:object) {
   if(payload.length>12000)throw Error('筛选条件过长，请恢复不限后重新选择');
   return '/workbooks/query-reports/'+kind+'?request='+encodeURIComponent(payload);
 }
+export function equipmentContextUrl(context:QueryContext) {
+  return queryUrl('context',context).replace('/query-reports/','/equipment/');
+}
 export function sameQueryIdentity(a:QueryIdentity,b:QueryIdentity) {
   return ['datasetId','version','runId','fingerprint','inputHash','parameterHash','mappingHash','resultHash','dayZero','minuteOrigin'].every(k=>a[k as keyof QueryIdentity]===b[k as keyof QueryIdentity]);
 }

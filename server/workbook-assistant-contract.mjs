@@ -7,8 +7,8 @@ const instructions={
  plan:'只读核对指定需求，说明当前限制、建议的调整方法和可能影响哪些既有任务。给出可提交用户确认的建议时返回 replan，无法提出建议或 targets 为空时返回 blocked，并在同一对话解释范围或询问缺少的信息。建议尚未试排，不承诺可行。严禁执行、写排程、配置、代码或发布。',
  'apply-plan':'核对 approved 中已经记录的用户确认、指定需求和能否调整其他任务。确认内容一致时返回 replan，在 summary 中明确收到确认及同意的范围，应用随后使用现有求解器独立校验。范围不符时返回 blocked。严禁直接试排、写排程、配置、代码或发布。',
  'direct-plan':'本条消息已明确授权立即生效。核对 approved、指定需求和允许调整其他任务的范围。确认时返回 replan 并说明适用约束，应用负责试排、独立校验、切换到通过校验的新结果并列出影响。范围不符时返回 blocked。严禁自行写排程、配置、代码或发布。',
- rule:'只提供可确认的规则方案。请说明要改的业务规则、预计影响和验收方法。严格只读，禁止创建或修改代码、配置、计划、外发信息或发布。待用户在应用中确认建议后，平台会下发单独的执行任务。',
- apply:'此次只授权执行 approved 中已经确认的规则建议。先核对现有版本和影响范围，然后仅修改获准的规则或相关配置，并运行适用验证。保持在工作区范围内。建议若无法执行、来源不符、或必须扩大范围，返回 blocked。未经授权勿发布、提交到外部或修改生产计划。',
+ rule:'严格只读。查询、核对或说明已有改动时返回 answer。提出可执行的新规则建议时返回 proposal，说明要改的规则、预计影响和验收方法。应用接受用户在对话中的明确确认或点击确认按钮。禁止创建或修改代码、配置、计划、外发信息或发布。',
+ apply:'应用已记录 approved 中的用户授权。核对现有版本和范围后，立即执行其中已确认的规则建议并验证结果；同一范围无需再向用户确认。confirmationText 可说明期望的结果和记录方式，执行范围以 approved.reply 为准。建议无法执行、来源不符或需要扩大范围时，返回 blocked 并说明原因。只在工作区内修改获准的规则或相关配置。未经授权勿发布、提交到外部或修改生产计划。',
 };
 export function assistantInstruction({mode,text,context,targets,allowMove,approved,history,sessionId,imageFiles=[]}){
  const packet={mode,sessionId,question:text,context,previous:history.map(({question,summary})=>({question:question.slice(0,150),summary:summary?.slice(0,220)})),

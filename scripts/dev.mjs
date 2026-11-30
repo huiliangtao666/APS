@@ -7,7 +7,7 @@ import {build} from 'esbuild';
 // The platform launches npm run dev with PRAETOR_DEV_VITE_PORT and API_PORT.
 // Build API/workers into a dev-owned directory. Published dist stays intact.
 const require = createRequire(import.meta.url);
-const env = { ...process.env, NODE_ENV: 'development' };
+const env = { ...process.env, NODE_ENV: 'development', PRAETOR_APP_MODE: 'dev' };
 env.PRAETOR_APP_DATA_DIR ||= resolve('validation-state');
 env.PRAETOR_APP_UPLOADS_DIR ||= resolve('validation-uploads');
 const runtime=resolve('temp/dev-runtime');

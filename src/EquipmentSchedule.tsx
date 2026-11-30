@@ -1,5 +1,4 @@
-import {ScheduleAnalysis} from './ScheduleAnalysis';
-import {workbookPlanId,workbookPlanLabel} from './lib/workbook-run-status.mjs';
+import {workbookPlanId} from './lib/workbook-run-status.mjs';
 import {ScheduleCapacity} from './ScheduleCapacity';
 import { appPath } from './app-path';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
@@ -48,17 +47,21 @@ function restoreScroll(element:Element|null,position?:ScrollPosition){
  element.scrollTop=row&&anchor?element.scrollTop+row.getBoundingClientRect().top-element.getBoundingClientRect().top-anchor.offset:position.top;
  element.scrollLeft=position.left;
 }
-export function EquipmentSchedule({run,api,canExport,canWrite=false,onDraft,onRun,initialView='E1'}:{run:any;api:QueryApi;canExport:boolean;canWrite?:boolean;onDraft?:(suggestion:any)=>void;onRun?:(run:any)=>void;initialView?:string}){
+export function EquipmentSchedule({run,api,canExport,canWrite=false,onDraft,onRun,initialView='E1',beforeAssistantResult}:{run:any;api:QueryApi;canExport:boolean;canWrite?:boolean;onDraft?:(suggestion:any)=>void;onRun?:(run:any)=>void;initialView?:string;beforeAssistantResult?:import('react').MutableRefObject<((run:any)=>void)|undefined>}){
  const [capacityVisited,setCapacityVisited]=useState(initialView==='E7');
  const [loadedIdentity,setIdentity]=useState<QueryIdentity>(),[error,setError]=useState(''),[view,setView]=useState(()=>views.some(([id])=>id===initialView)?initialView:'E2'),[record,setRecord]=useState<QueryRecord>(),[reload,setReload]=useState(0),[preferenceScope,setPreferenceScope]=useState('');
  const identity=loadedIdentity?.runId===run.id&&loadedIdentity?.inputHash===run.inputHash&&loadedIdentity?.resultHash===run.resultHash?loadedIdentity:undefined;
- const assistantIdentity=identity??(run.assistantAppliedAt&&loadedIdentity?.runId===run.assistantParentRunId?loadedIdentity:undefined);
  const zero=(identity&&identity.runId===run.id?identity.dayZero:undefined)||run.provenance?.dayZero||run.result?.dayZero||'2026-10-31';
  const memory=useRef(new Map<string,Conditions>()),initial=():Conditions=>({fromDate:date(run.selection.startDay,zero),toDateInclusive:date(Math.min(run.selection.endDay,run.selection.startDay+14)-1,zero),q:'',filters:{},includeBom:false,pageSize:100,offset:0,sort:'id',direction:'asc'});
  const [draft,setDraft]=useState<Conditions>(initial),[applied,setApplied]=useState<Conditions>(initial),[page,setPage]=useState<any>(),[visible,setVisible]=useState<string[]>([]),[selected,setSelected]=useState<string[]>([]),[focusDay,setFocusDay]=useState<number|null>(null),[density,setDensity]=useState('fit'),[focus,setFocus]=useState(false),[color,setColor]=useState('status'),[demandColor,setDemandColor]=useState('product');
  const section=useRef<HTMLElement>(null),deliveryPosition=useRef<DeliveryPosition>();
  const [deliveryDetailsOpen,setDeliveryDetailsOpen]=useState(false);
- function receiveAssistantRun(next:any){
+ useEffect(()=>{
+  if(!beforeAssistantResult)return;
+  beforeAssistantResult.current=rememberDeliveryPosition;
+  return()=>{beforeAssistantResult.current=undefined;};
+ },[beforeAssistantResult,view,run]);
+ function rememberDeliveryPosition(next:any){
   const element=section.current;
   if(view==='E2'&&element&&next.id!==run.id&&next.assistantAppliedAt&&next.inputHash===run.inputHash&&workbookPlanId(next)===workbookPlanId(run)){
    const outer:DeliveryPosition['outer']=[];
@@ -69,7 +72,6 @@ export function EquipmentSchedule({run,api,canExport,canWrite=false,onDraft,onRu
     chart:readScroll(element.querySelector('.demand-gantt'),'.equipment-axis'),
     table:readScroll(element.querySelector('.delivery-data-table[open] .qr-scroll'),'thead th')};
   }
-  onRun?.(next);
  }
  function restoreDeliveryPosition(){
   const position=deliveryPosition.current,element=section.current;
@@ -114,8 +116,7 @@ export function EquipmentSchedule({run,api,canExport,canWrite=false,onDraft,onRu
  function exportRows(scope:'ALL'|'SELECTED'){if(!identity||!page||dirty||page._signature!==signature)return;const a=document.createElement('a');a.href=appPath('/api'+request('export',{identity,...query,queryFingerprint:page.queryFingerprint,columns:visible,scope,ids:selected}));a.download='设备排程-'+view+'-'+run.id+'.ndjson';document.body.appendChild(a);a.click();a.remove();}
  function locateTask(id:string){choose('E6');const t=run.result.tasks.find((t:any)=>t.id===id),scale=run.result.timeUnit==='minute'?1440:1;let fromDate=applied.fromDate,toDateInclusive=applied.toDateInclusive;if(t&&(t.start/scale>=day(toDateInclusive,zero)+1||t.end/scale<=day(fromDate,zero))){const start=Math.max(0,Math.floor(t.start/scale));fromDate=date(start,zero);toDateInclusive=date(Math.min(44,start+14)-1,zero);}const q={...initial(),fromDate,toDateInclusive,q:'',taskId:id};setDraft(q);setApplied(q);setRecord(undefined);}
  return <section ref={section} className={'qr-workspace equipment-schedule '+(focus?'equipment-focus':'')} aria-label="设备排程七视图" data-run-id={run.id} data-input-hash={run.inputHash} data-result-hash={run.resultHash}>
- <div className="qr-fixed-heading"><nav aria-label="设备排程视图">{views.map(([id,label])=><button key={id} aria-pressed={view===id} onClick={()=>choose(id)}>{label}</button>)}</nav><button className="equipment-focus-toggle" onClick={()=>setFocus(!focus)}>{focus?'退出专注':'专注模式'}</button>  {assistantIdentity&&<ScheduleAnalysis api={api} identity={assistantIdentity} currentRunId={run.id} planId={workbookPlanId(run)}
-   pageLabel={'排程结果 · '+(views.find(([id])=>id===view)?.[1]||view)} planLabel={workbookPlanLabel(run)} onRun={onRun?receiveAssistantRun:undefined}/>}
+ <div className="qr-fixed-heading"><nav aria-label="设备排程视图">{views.map(([id,label])=><button key={id} aria-pressed={view===id} onClick={()=>choose(id)}>{label}</button>)}</nav><button className="equipment-focus-toggle" onClick={()=>setFocus(!focus)}>{focus?'退出专注':'专注模式'}</button>
 </div>
  {error&&<p role="alert">{error}</p>}
  {capacityVisited&&identity&&<div hidden={view!=='E7'}><ScheduleCapacity key={run.id+run.resultHash} run={run} identity={identity} api={api} canWrite={canWrite} onRun={onRun} onTask={locateTask}/></div>}
