@@ -12,6 +12,7 @@ import {assistantConfig} from './companion/operations.mjs';
 import {readAssistantImages} from './workbook-assistant-images.mjs';
 import {approvesPreviousPlan,requestsImmediatePlan} from '../src/lib/assistant-plan-intent.ts';
 import {currentWorkbookRuns,workbookPlanId} from './workbook-read-metadata.mjs';
+import {collaborationRoles} from './collaboration-state.mjs';
 
 export const assistantCallbackPath='/praetor/agent-result';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -81,24 +82,34 @@ function planTargets(demands,text){
  return [...targets];
 }
 
-function connection(env){
- const workspace=env.APS_DIALOG_WORKSPACE_ID,secret=env.APS_DIALOG_API_KEY;
- if(!workspace||!secret||workspace!==env.APS_DIALOG_RETURN_WORKSPACE_ID||!env.PRAETOR_API_URL)return null;
+function assistantWorkers(env){
+ const workers=new Map();
+ if(!env.PRAETOR_API_URL)return workers;
  const url=new URL(env.PRAETOR_API_URL);
- if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)return null;
+ if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)return workers;
  const basePath=(env.PRAETOR_BASE_PATH||'').replace(/^\/+|\/+$/g,'');
  const pathname=url.pathname.replace(/\/+$/,'');
  if(basePath&&!pathname.endsWith('/'+basePath))url.pathname=pathname+'/'+basePath;
- return {workspace,secret,url:url.href.replace(/\/+$/,'')};
+ const caller=env.PRAETOR_WORKSPACE_ID||env.APS_DIALOG_RETURN_WORKSPACE_ID;
+ const prefixes=['APS_DIALOG',...(env.APS_DIALOG_TARGET_PREFIXES||'').split(',').map(prefix=>prefix.trim()).filter(prefix=>/^APS_DIALOG_[A-Z0-9_]+$/.test(prefix))];
+ for(const prefix of prefixes){
+  const workspace=env[prefix+'_WORKSPACE_ID'],secret=env[prefix+'_API_KEY'],returnWorkspace=env[prefix+'_RETURN_WORKSPACE_ID'];
+  if(/^APS-[\w-]{1,80}$/.test(workspace||'')&&secret&&caller&&returnWorkspace===caller&&!workers.has(workspace))
+   workers.set(workspace,{workspace,secret,returnWorkspace,url:url.href.replace(/\/+$/,'')});
+ }
+ return workers;
 }
 
 export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,authorize,runPlan}){
  const dir=path.join(dataDir,'aps-assistant'),listeners=new Map();
- let worker=null;
- try{worker=connection(env);}catch{/* Surface invalid configuration through status. */}
+ let workers=new Map();
+ try{workers=assistantWorkers(env);}catch{/* Surface invalid configuration through status. */}
+ const legacyWorkspace=env.APS_DIALOG_WORKSPACE_ID||'APS-Test2';
+ const defaultWorkspace=[env.APS_DIALOG_DEFAULT_WORKSPACE_ID,legacyWorkspace,...workers.keys()].find(id=>workers.has(id))||legacyWorkspace;
+ const workspaceIds=[...new Set([defaultWorkspace,...collaborationRoles,'APS-Design',...workers.keys()])];
  const identity=authorize?true:readPraetorIdentityConfig(env);
  const store=identity&&!authorize?openStore(dataDir):null;
- const configured=!!worker&&!!identity&&env.PRAETOR_APP_MODE!=='dev';
+ const configured=!!workers.size&&!!identity&&env.PRAETOR_APP_MODE!=='dev';
  let signatureSecret;
  if(configured){
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
@@ -108,8 +119,9 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   signatureSecret=fs.readFileSync(secretFile,'utf8');
  }
  let workbook,readContext;
- const sessionKey=(actor,ref,planId)=>'aps-plan-'+key(worker.workspace,actor,ref.datasetId,ref.version,planId);
- const channel=job=>job.sessionId||sessionKey(job.actor,job.identity,
+ const jobWorkspace=job=>job.workspaceId||legacyWorkspace;
+ const sessionKey=(workspace,actor,ref,planId)=>'aps-plan-'+key(workspace,actor,ref.datasetId,ref.version,planId);
+ const channel=job=>job.sessionId||sessionKey(jobWorkspace(job),job.actor,job.identity,
   workbookPlanId(workbook.readMetadata().runs.find(run=>run.id===job.identity.runId)||{id:job.identity.runId}));
  const file=id=>path.join(dir,id+'.json');
  function read(id){
@@ -117,8 +129,8 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   try{return JSON.parse(fs.readFileSync(file(id),'utf8'));}
   catch(error){if(error.code!=='ENOENT')throw error;}
  }
- const visible=({id,mode,status,createdAt,updatedAt,text,identity,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove,targets,imageFiles,dispatchInfo,callbackInfo,resultRecovery,replyStats,localExecution})=>
-  ({id,mode,status,createdAt,updatedAt,text,sourceRunId:identity.runId,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove:mode==='plan'?allowMove:undefined,
+ const visible=({id,workspaceId,mode,status,createdAt,updatedAt,text,identity,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove,targets,imageFiles,dispatchInfo,callbackInfo,resultRecovery,replyStats,localExecution})=>
+  ({id,workspaceId:workspaceId||legacyWorkspace,mode,status,createdAt,updatedAt,text,sourceRunId:identity.runId,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove:mode==='plan'?allowMove:undefined,
    targets:mode==='plan'||mode==='direct-plan'?targets:undefined,imageFiles,dispatchInfo,callbackInfo,recoveredAt:resultRecovery?.at,
    localExecution,replyStats:replyStats??(reply?runStatistics({completedAt:resultRecovery?.completedAt},createdAt,callbackInfo?.at):undefined)});
  function save(job){
@@ -129,21 +141,25 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   for(const listener of listeners.get(channel(job))||[])listener(visible(job));
   return job;
  }
- function planSession(actor,{identity,run}){
+ function planSession(actor,{identity,run},workspace){
   const planId=workbookPlanId(run),revisions=workbook.readMetadata().runs.filter(r=>
    r.datasetId===run.datasetId&&r.version===run.version&&workbookPlanId(r)===planId);
-  return {id:sessionKey(actor,identity,planId), actor, identity, ids:new Set(revisions.map(r=>r.id)), current:currentWorkbookRuns(revisions)[0]};
+  return {id:sessionKey(workspace,actor,identity,planId), actor, workspace, identity, ids:new Set(revisions.map(r=>r.id)), current:currentWorkbookRuns(revisions)[0]};
  }
- function session({id,actor,identity,ids}){
+ function session({id,actor,workspace,identity,ids}){
   return fs.readdirSync(dir).filter(name=>name.endsWith('.json')).map(name=>read(name.slice(0,-5)))
-   .filter(j=>j?.actor===actor&&(j.sessionId===id||!j.sessionId&&j.identity.datasetId===identity.datasetId&&
+   .filter(j=>j?.actor===actor&&jobWorkspace(j)===workspace&&(j.sessionId===id||!j.sessionId&&j.identity.datasetId===identity.datasetId&&
     j.identity.version===identity.version&&ids.has(j.identity.runId))).sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
  }
- const status=()=>!worker?{available:false,code:'WORKSPACE_LINK_REQUIRED',message:'应用尚未取得 APS-Test2 工作区的调用与回传授权。'}
+ const status=(workspace=defaultWorkspace)=>!workers.has(workspace)?{available:false,code:'WORKSPACE_LINK_REQUIRED',message:'所选工作区尚未接通排程助手。'}
   :!identity?{available:false,code:'MANAGED_IDENTITY_REQUIRED',message:'请为此应用启用托管身份后使用 AI 助手。'}
   :env.PRAETOR_APP_MODE==='dev'?{available:false,code:'INACTIVE_RETURN_TARGET',message:'工作区回执由平台发往正式应用。当前预览可查看窗口。'}
-  :{available:true,code:'READY',message:'已配置 APS-Test2 工作区通道。'};
- const requireConnection=()=>{const s=status();if(!s.available)throw problem(503,s.code,s.message);};
+  :{available:true,code:'READY',message:'已配置所选工作区通道。'};
+ const requireConnection=(workspace=defaultWorkspace)=>{
+  const s=status(workspace);
+  if(!s.available)throw problem(503,s.code,s.message);
+  return workers.get(workspace);
+ };
  const actorMiddleware=praetorActor({env});
  const principal=(req,res,next)=>{
   if(!configured){const s=status();return res.status(503).json({error:s.code,message:s.message});}
@@ -185,7 +201,8 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
     due:workbookDateLabel(r.latestArrivalDay,v.identity.dayZero),arrival:workbookDateLabel(r.arrivalDay,v.identity.dayZero),lateDays:r.lateDays}))};
  }
  function payloadContext(v,text,targets){return {runId:v.run.id,version:v.run.version,dataset:v.run.datasetId,...evidence(v,text,targets)};}
- const runUrl=()=>worker.url+'/api/open/workspaces/'+encodeURIComponent(worker.workspace)+'/runs';
+ const runUrl=worker=>worker.url+'/api/open/workspaces/'+encodeURIComponent(worker.workspace)+'/runs';
+ const callbackKey=job=>job?.workspaceId?createHmac('sha256',signatureSecret).update('aps-assistant:'+job.workspaceId+':'+job.id).digest('hex'):signatureSecret;
  function acceptResult(job,result){
   if(job.mode==='plan'&&result.state==='replan'){
    const run=workbook.readRun(job.identity.runId);
@@ -206,7 +223,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
  function startExecution(job,result){
   const proposal=read(job.proposalId),member=store?.member(job.actor);
   const matchesProposal=proposal?.mode==='plan'&&proposal.status==='completed'&&
-   proposal.reply?.state==='replan'&&proposal.actor===job.actor&&proposal.identity.fingerprint===job.identity.fingerprint&&
+   proposal.reply?.state==='replan'&&proposal.actor===job.actor&&jobWorkspace(proposal)===jobWorkspace(job)&&proposal.identity.fingerprint===job.identity.fingerprint&&
    proposal.allowMove===job.allowMove&&JSON.stringify(job.targets)===JSON.stringify(proposal.targets);
   const matchesApproval=job.mode==='direct-plan'?
    (job.proposalId?approvesPreviousPlan(job.text)&&matchesProposal:requestsImmediatePlan(job.text)):matchesProposal;
@@ -236,17 +253,18 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
  async function recoverWorkerResult(id,returnAppId,hintDelivery){
   const job=read(id);
   const deliveryId=job?.deliveryId||hintDelivery;
-  if(!configured||!recoverableModes.has(job?.mode)||!awaitingResult.has(job.status)||!deliveryPattern.test(deliveryId||''))return job;
+  const worker=job&&workers.get(jobWorkspace(job));
+  if(!configured||!worker||!recoverableModes.has(job?.mode)||!awaitingResult.has(job.status)||!deliveryPattern.test(deliveryId||''))return job;
   let run;
   try{
-   const response=await fetchRun(runUrl()+'/'+encodeURIComponent(deliveryId),{
+   const response=await fetchRun(runUrl(worker)+'/'+encodeURIComponent(deliveryId),{
     headers:{Authorization:'Bearer '+worker.secret},redirect:'error',signal:AbortSignal.timeout(5000)
    });
    if(response.ok)run=await response.json();
   }catch{/* Keep the original request pending if the workspace cannot be reached. */}
   const current=read(id),target=run?.returnTo;
   if(!current||current.deliveryId&&current.deliveryId!==deliveryId||!awaitingResult.has(current.status)||
-     run?.id!==deliveryId||run.workspaceId!==worker.workspace||target?.workspaceId!==worker.workspace||
+     run?.id!==deliveryId||run.workspaceId!==worker.workspace||target?.workspaceId!==worker.returnWorkspace||
      target.correlationId!==id||target.path!==assistantCallbackPath||!target.appId||returnAppId&&target.appId!==returnAppId)return current;
   const resultRecovery={source:'praetor-open-agent-api',deliveryId:run.id,completedAt:run.completedAt,at:time()};
   const fetched={...current,deliveryId,resultRecovery,replyStats:runStatistics(run,current.createdAt)};
@@ -257,13 +275,13 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   if(current.code==='WORKSPACE_REPLY_INCOMPLETE')return current;
   return save({...fetched,status:'unconfirmed',code:'WORKSPACE_REPLY_INCOMPLETE'});
  }
- async function dispatch(job,prompt,images){
+ async function dispatch(job,worker,prompt,images){
   let dispatchInfo;
   const started=performance.now();
   const timing=()=>({at:time(),durationMs:Math.round(performance.now()-started)});
   try{
-   const fields={title:'APS AI 助手 · '+(job.sessionId?.slice(9,21)||job.mode),prompt,correlationId:job.id,callbackSecret:signatureSecret,
-    returnTo:{workspaceId:worker.workspace,path:assistantCallbackPath}};
+   const fields={title:'APS AI 助手 · '+(job.sessionId?.slice(9,21)||job.mode),prompt,correlationId:job.id,callbackSecret:callbackKey(job),
+    returnTo:{workspaceId:worker.returnWorkspace,path:assistantCallbackPath}};
    const headers={Authorization:'Bearer '+worker.secret};
    let body;
    if(images.length){
@@ -274,7 +292,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
     headers['Content-Type']='application/json';
     body=JSON.stringify(fields);
    }
-   const response=await fetchRun(runUrl(),{
+   const response=await fetchRun(runUrl(worker),{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),headers,body
    });
    const traceId=response.headers.get('x-request-id')||response.headers.get('x-trace-id');
@@ -310,25 +328,29 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    }
   }
   const base='/assistant';
-  router.get(base+'/status',(_req,res)=>{
+  router.get(base+'/status',(req,res)=>{
    const {mode,diagnostics:{deploymentGeneration,appInstanceId,serverTime}}=assistantConfig(env);
+   const workspaceId=req.query.workspaceId??defaultWorkspace;
    res.set('Cache-Control','no-store');
-   res.json({...status(),runtime:{mode:mode==='dev'?'dev':'prod',deploymentGeneration,appInstanceId,serverTime},
-    ...(worker?{workspace:{id:worker.workspace}}:{})});
+   res.json({...status(workspaceId),runtime:{mode:mode==='dev'?'dev':'prod',deploymentGeneration,appInstanceId,serverTime},
+    defaultWorkspace,workspaces:workspaceIds.map(id=>({id,linked:workers.has(id)})),
+    ...(workspaceIds.includes(workspaceId)?{workspace:{id:workspaceId}}:{})});
   });
   router.get(base+'/history',principal,api(async(req,res)=>{
+   const worker=requireConnection(req.query.workspaceId);
    const v=context(JSON.parse(req.query.identity||'null'),req),user=req.apsAssistant;
-   const scope=planSession(user.actor,v);
+   const scope=planSession(user.actor,v,worker.workspace);
    if(req.query.recover==='1'){
     const pending=session(scope).findLast(job=>recoverableModes.has(job.mode)&&awaitingResult.has(job.status)&&job.deliveryId);
     if(pending)await recoverWorkerResult(pending.id);
    }
    res.set('Cache-Control','no-store');
-   res.json({sessionId:scope.id,currentRunId:scope.current?.id,turns:session(scope).map(visible),canPlan:rights(user,'plan'),canApply:rights(user,'apply')});
+   res.json({workspaceId:worker.workspace,sessionId:scope.id,currentRunId:scope.current?.id,turns:session(scope).map(visible),canPlan:rights(user,'plan'),canApply:rights(user,'apply')});
   }));
   router.get(base+'/events',principal,api((req,res)=>{
+   const worker=requireConnection(req.query.workspaceId);
    const v=context(JSON.parse(req.query.identity||'null'),req),actor=req.apsAssistant.actor;
-   const scope=planSession(actor,v),id=scope.id,list=listeners.get(id)||new Set();
+   const scope=planSession(actor,v,worker.workspace),id=scope.id,list=listeners.get(id)||new Set();
    res.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'});
    res.flushHeaders();
    const send=turn=>res.write('data: '+JSON.stringify(turn)+'\n\n');
@@ -339,7 +361,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    res.on('close',()=>{clearInterval(heartbeat);clearTimeout(refresh);list.delete(send);if(!list.size)listeners.delete(id);});
   }));
   router.post(base+'/turns',principal,api(async(req,res)=>{
-   requireConnection();
+   const worker=requireConnection(req.body.workspaceId);
    if(!isTrustedWrite(req))throw problem(403,'ASSISTANT_CSRF','请从工作台提交问题。');
    const {id,identity:ref,mode,proposalId,allowMove:requestedMove=false}=req.body,user=req.apsAssistant;
    const text=typeof req.body.text==='string'?req.body.text.trim():'';
@@ -364,12 +386,12 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
     const sameInput=prior.requestFingerprint?prior.requestFingerprint===requestFingerprint:
      (prior.mode===mode||legacyPlan)&&(legacyPrevious||prior.proposalId===proposalId)&&
      (confirmation||prior.text===question&&prior.imageFingerprint===imageFingerprint&&(legacyPrevious||prior.allowMove===requestedMove));
-    if(prior.actor!==user.actor||prior.identity.fingerprint!==v.identity.fingerprint||!sameInput)
+    if(prior.actor!==user.actor||jobWorkspace(prior)!==worker.workspace||prior.identity.fingerprint!==v.identity.fingerprint||!sameInput)
      throw problem(409,'ASSISTANT_REQUEST_CONFLICT','请求已存在，请刷新当前对话。');
     return res.json(visible(prior));
    }
-   const scope=planSession(user.actor,v),history=session(scope);
-   if(history.some(j=>busy.has(j.status)&&j.status!=='unconfirmed'))throw problem(409,'ASSISTANT_BUSY','APS-Test2 正在处理本对话的上一条请求。');
+   const scope=planSession(user.actor,v,worker.workspace),history=session(scope);
+   if(history.some(j=>busy.has(j.status)&&j.status!=='unconfirmed'))throw problem(409,'ASSISTANT_BUSY','所选工作区正在处理本对话的上一条请求。');
    const compatible=history.filter(j=>j.identity.fingerprint===v.identity.fingerprint);
    const isProposal=(job,kind)=>job.mode===kind&&job.status==='completed'&&
     (kind==='plan'?job.reply?.state==='replan'&&job.targets?.length:job.reply?.state==='proposal');
@@ -406,7 +428,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const allowMove=planConfirmation?proposal.allowMove:requestedMove;
    const confirmedAt=proposal||direct?time():undefined;
    if(planConfirmation){
-    const executing=startExecution({id,requestFingerprint,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,
+    const executing=startExecution({id,workspaceId:worker.workspace,requestFingerprint,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,
      proposalId:proposal.id,approvalId:id,confirmedAt,text:textApproval?question:'确认调整排程 · '+targets.join('、'),imageFiles,imageFingerprint,
      createdAt:confirmedAt,sessionId:scope.id,localExecution:true},proposal.reply);
     return res.status(202).json(visible(executing));
@@ -414,36 +436,36 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const prompt=assistantInstruction({mode:workMode,text:proposal?.text||question,context:payloadContext(v,proposal?.text||text,targets),targets,allowMove,imageFiles,
     approved:confirmedAt?{id,confirmedAt,...(proposal?{proposalId:proposal.id,reply:proposal.reply}:{}),
      ...(direct||textApproval?{source:'message',confirmationText:text}:{source:'button'})}:undefined,
-    sessionId:scope.id,history:history.filter(j=>j.status==='completed').slice(-6).map(j=>({question:j.text,summary:j.reply?.summary}))});
+    workspaceId:worker.workspace,sessionId:scope.id,history:history.filter(j=>j.status==='completed').slice(-6).map(j=>({question:j.text,summary:j.reply?.summary}))});
    if(Buffer.byteLength(prompt)>32*1024)throw problem(422,'ASSISTANT_INPUT_TOO_LARGE','问题和相关资料较多，请缩短本次问题。');
-   const job=save({id,requestFingerprint,sessionId:scope.id,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,proposalId:proposal?.id,approvalId:confirmedAt?id:undefined,confirmedAt,
+   const job=save({id,workspaceId:worker.workspace,requestFingerprint,sessionId:scope.id,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,proposalId:proposal?.id,approvalId:confirmedAt?id:undefined,confirmedAt,
     text:mode==='apply'?'确认执行本条规则建议':question,imageFiles,imageFingerprint,createdAt:time(),status:'submitting'});
-   res.status(202).json(visible(await dispatch(job,prompt,images)));
+   res.status(202).json(visible(await dispatch(job,worker,prompt,images)));
   }));
  }
  const callback=api(async(req,res)=>{
   requireConnection();
   const delivery=req.get('X-Praetor-Delivery')||'',event=req.get('X-Praetor-Event'),signature=req.get('X-Praetor-Signature')||'';
   if(!Buffer.isBuffer(req.body))throw problem(422,'ASSISTANT_EVENT','回传正文格式无效。');
+  let reply;
+  try{reply=JSON.parse(req.body.toString('utf8'));}catch{throw problem(401,'ASSISTANT_BAD_SIGNATURE','回传签名校验失败。');}
+  const job=read(reply?.correlationId),worker=job&&workers.get(jobWorkspace(job)),target=reply?.returnTo;
   if(!signature){
    // Some app relays remove the webhook headers. Treat the body only as a hint;
    // accept a result only after reading the original run with the app's own grant.
-   let hint;
-   try{hint=JSON.parse(req.body.toString('utf8'));}catch{/* Reject malformed hints below. */}
-   const job=read(hint?.correlationId),target=hint?.returnTo;
-   if(!recoverableModes.has(job?.mode)||target?.workspaceId!==worker.workspace||!target.appId)
+   if(!worker||!recoverableModes.has(job?.mode)||target?.workspaceId!==worker.returnWorkspace||!target.appId)
     throw problem(401,'ASSISTANT_BAD_SIGNATURE','回传签名校验失败。');
-   const hintDelivery=[hint.deliveryId,hint.runId,hint.id].find(value=>typeof value==='string'&&deliveryPattern.test(value));
+   const hintDelivery=[reply.deliveryId,reply.runId,reply.id].find(value=>typeof value==='string'&&deliveryPattern.test(value));
    const recovered=await recoverWorkerResult(job.id,target.appId,hintDelivery);
    if(!['completed','failed','calculating'].includes(recovered?.status))
     throw problem(503,'ASSISTANT_RESULT_PENDING','暂未取得同一任务的工作区结果，请重试回传。');
    return res.sendStatus(204);
   }
-  const expected=createHmac('sha256',signatureSecret).update(delivery+'.').update(req.body).digest('hex');
+  const expected=createHmac('sha256',callbackKey(job)).update(delivery+'.').update(req.body).digest('hex');
   if(!delivery||!/^sha256=[0-9a-f]{64}$/.test(signature)||!timingSafeEqual(Buffer.from(expected),Buffer.from(signature.slice(7))))
    throw problem(401,'ASSISTANT_BAD_SIGNATURE','回传签名校验失败。');
-  const reply=JSON.parse(req.body.toString('utf8')),job=read(reply.correlationId);
-  if(!job||reply.returnTo?.workspaceId!==worker.workspace)throw problem(404,'ASSISTANT_JOB_UNKNOWN','未找到对应的请求。');
+  if(!worker||target?.workspaceId!==worker.returnWorkspace||reply.workspaceId&&reply.workspaceId!==worker.workspace)
+   throw problem(404,'ASSISTANT_JOB_UNKNOWN','未找到对应的请求。');
   if(!['submitting','waiting','unconfirmed'].includes(job.status))return res.sendStatus(204);
   const receivedAt=time(),received={...job,receipt:delivery,callbackInfo:{event,at:receivedAt}};
   if(event!=='run.completed'){

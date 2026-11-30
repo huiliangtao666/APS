@@ -13,10 +13,11 @@ type ReplyStats={durationMs?:number;elapsedMs?:number;creditsUsed?:number;execut
 type Reply={state:string;summary:string;findings:string[];recommendations:string[];runId?:string;applied?:boolean;changedTasks?:number;
  executionPlan?:{priorityDemandIds:string[];keepDeliveryDemandIds:string[]};
  affectedDemands?:{id:string;beforeArrival:string|null;afterArrival:string|null;status:string;arrivalChanged:boolean;assignmentsChanged:boolean}[]};
-type Turn={id:string;mode:Mode|'apply'|'apply-plan'|'direct-plan';status:string;text:string;createdAt:string;updatedAt:string;sourceRunId?:string;proposalId?:string;confirmedAt?:string;allowMove?:boolean;targets?:string[];imageFiles?:string[];reply?:Reply;code?:string;deliveryId?:string;receipt?:string;
+type Turn={id:string;workspaceId?:string;mode:Mode|'apply'|'apply-plan'|'direct-plan';status:string;text:string;createdAt:string;updatedAt:string;sourceRunId?:string;proposalId?:string;confirmedAt?:string;allowMove?:boolean;targets?:string[];imageFiles?:string[];reply?:Reply;code?:string;deliveryId?:string;receipt?:string;
  dispatchInfo?:{httpStatus?:number;at:string;traceId?:string;durationMs?:number;failure?:'response'|'timeout'|'transport'};callbackInfo?:{event:string;at:string};recoveredAt?:string;replyStats?:ReplyStats;localExecution?:boolean};
+type WorkspaceOption={id:string;linked:boolean};
 type Connection={available:boolean;code:string;message:string;runtime?:{mode:'prod'|'dev';deploymentGeneration?:number;appInstanceId?:string;serverTime:string};
- workspace?:{id:string}};
+ workspace?:{id:string};defaultWorkspace?:string;workspaces?:WorkspaceOption[]};
 type RequestPhase='排程上下文'|'通道配置'|'成员与历史'|'结果连接'|'发送消息'|'打开排程';
 type PageFailure={phase:RequestPhase;at:string;requestId?:string;httpStatus?:number;code?:string;reason?:string;traceId?:string};
 type ApiCheck={phase:RequestPhase;at:string;durationMs:number;serverDurationMs?:number;httpStatus?:number;code?:string;traceId?:string};
@@ -65,13 +66,17 @@ function adjustWindow(bounds:WindowBounds,action:WindowAction,dx:number,dy:numbe
 }
 
 const base='/workbooks/assistant';
+const workspacePreference='aps-schedule-assistant-workspace';
+function savedWorkspace(){
+ try{return sessionStorage.getItem(workspacePreference)||'';}catch{return '';}
+}
 const modeLabels={consult:'排程咨询',plan:'调整计划',rule:'优化规则',apply:'执行规则','apply-plan':'确认调整排程','direct-plan':'立即调整排程'};
 const statusLabels:Record<string,string>={
- submitting:'正在发送给 APS-Test2',waiting:'等待 APS-Test2 处理',calculating:'正在按已确认的方案试排并校验',
+ submitting:'正在发送给所选工作区',waiting:'等待工作区处理',calculating:'正在按已确认的方案试排并校验',
  unconfirmed:'提交回执暂未收到，仍可等待工作区回传',failed:'本次处理未完成',completed:'处理完成',
 };
 const errorLabels:Record<string,string>={
- WORKSPACE_HTTP_401:'工作区调用凭据已失效。',WORKSPACE_HTTP_403:'APS-Test2 拒绝了应用的调用。',WORKSPACE_HTTP_404:'应用未找到 APS-Test2 的任务提交接口。',
+ WORKSPACE_HTTP_401:'工作区调用凭据已失效。',WORKSPACE_HTTP_403:'所选工作区拒绝了应用的调用。',WORKSPACE_HTTP_404:'应用未找到所选工作区的任务提交接口。',
  WORKSPACE_HTTP_409:'工作区暂时无法接收任务，请检查收件箱和空闲自动处理。',
  WORKSPACE_HTTP_429:'工作区队列较满或请求过于频繁，请稍后再发送。',
  WORKSPACE_HTTP_413:'图片超出工作区上传限制，请减少图片后重发。',
@@ -205,6 +210,8 @@ export function ScheduleAssistantDiagnostics({identity,pageLabel,planLabel,curre
 type SelectedRun={id:string;datasetId:string;version:number;inputHash:string;resultHash:string};
 export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPlan,onRun,openSignal=0}:{api:QueryApi;run?:SelectedRun;planId:string;pageLabel:string;planLabel?:string;onSelectPlan:()=>void;onRun:(run:any)=>void;openSignal?:number}){
  const [opened,setOpened]=useState(false),[minimized,setMinimized]=useState(false);
+ const [workspaceId,setWorkspaceId]=useState(savedWorkspace),[workspaces,setWorkspaces]=useState<WorkspaceOption[]>([]);
+ const workspaceGeneration=useRef(0);
  const [bounds,setBounds]=useState<WindowBounds>(),[panel,setPanel]=useState<'chat'|'diagnostics'>('chat'),[connection,setConnection]=useState<Connection>();
  const [loadedContext,setLoadedContext]=useState<{path:string;identity?:QueryIdentity;failed?:boolean}>();
  const [turns,setTurns]=useState<Turn[]>([]),[mode,setMode]=useState<Mode>('consult'),[text,setText]=useState(''),[allowMove,setAllowMove]=useState(false);
@@ -227,11 +234,12 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
  const identity=loadedContext?.path===contextPath&&loadedContext?.identity?.inputHash===inputHash&&loadedContext?.identity?.resultHash===resultHash?loadedContext?.identity:undefined;
  const contextFailed=!!loadedContext?.failed&&loadedContext.path===contextPath;
  const contextReady=!!identity;
- const identityQuery=identity?'?identity='+encodeURIComponent(JSON.stringify(identity)):undefined;
+ const routeQuery=workspaceId?'workspaceId='+encodeURIComponent(workspaceId):'';
+ const identityQuery=identity?'?identity='+encodeURIComponent(JSON.stringify(identity))+(routeQuery?'&'+routeQuery:''):undefined;
  const checkedApi=useCallback(async(phase:RequestPhase,path:string,body?:object)=>{
-  const start=performance.now();
+  const start=performance.now(),generation=workspaceGeneration.current;
   function remember({httpStatus,code,traceId,serverDurationMs}:Partial<ApiCheck>){
-   if(!alive.current)return;
+   if(!alive.current||generation!==workspaceGeneration.current)return;
    const next={phase,at:new Date().toISOString(),durationMs:Math.round(performance.now()-start),httpStatus,code,traceId,serverDurationMs};
    setApiChecks(items=>[next,...items].slice(0,8));
   }
@@ -261,12 +269,15 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
   return()=>{current=false;};
  },[opened,refresh,contextPath,currentRunId,inputHash,resultHash,checkedApi,showError]);
  useEffect(()=>{
-  if(!opened||!identityQuery)return;
-  const query=identityQuery;
-  let current=true,events:EventSource|undefined,phase:RequestPhase='通道配置';
+  if(!opened)return;
+  const query=identityQuery,generation=workspaceGeneration.current;
+  let current=true,events:EventSource|undefined,phase:RequestPhase='通道配置',boundQuery=query,boundWorkspace=workspaceId;
+  const live=()=>current&&workspaceGeneration.current===generation;
   async function readHistory(recover=false){
-   const history=await checkedApi('成员与历史',base+'/history'+query+(recover?'&recover=1':''));
-   if(!current)return;
+   if(!query||!boundQuery)return;
+   const history=await checkedApi('成员与历史',base+'/history'+boundQuery+(recover?'&recover=1':''));
+   if(!live())return;
+   if(history.workspaceId&&boundWorkspace&&history.workspaceId!==boundWorkspace)throw Error('返回的历史与所选工作区不一致，请刷新对话。');
    setHistoryHead({context:query,runId:history.currentRunId,sessionId:history.sessionId});
    setError(previous=>previous?.phase==='成员与历史'?undefined:previous);
    for(const turn of history.turns as Turn[])if(['direct-plan','apply-plan'].includes(turn.mode)&&(inProgress.has(turn.status)||turn.status==='unconfirmed'))directRequests.current.add(turn.id);
@@ -278,7 +289,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
   let historyRequest:Promise<Turn[]|undefined>|undefined;
   function syncHistory(){
    historyRequest??=readHistory(true).catch(e=>{
-    if(current){setHistoryCheck('failed');showError(e,'成员与历史');}
+    if(live()){setHistoryCheck('failed');showError(e,'成员与历史');}
     return undefined;
    }).finally(()=>{historyRequest=undefined;});
   }
@@ -286,19 +297,30 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
   setError(undefined);setConnection(undefined);setHistoryCheck('pending');setStream('正在连接');
   document.addEventListener('visibilitychange',syncWhenVisible);
   (async()=>{
-   const status=await checkedApi('通道配置',base+'/status') as Connection;
-   if(!current)return;
+   const status=await checkedApi('通道配置',base+'/status'+(routeQuery?'?'+routeQuery:'')) as Connection;
+   if(!live())return;
+   setWorkspaces(status.workspaces??(status.workspace?[{id:status.workspace.id,linked:true}]:[]));
+   if(workspaceId&&status.workspaces&&!status.workspaces.some(item=>item.id===workspaceId&&item.linked)&&
+    status.defaultWorkspace&&status.defaultWorkspace!==workspaceId){
+    changeWorkspace('');
+    return;
+   }
+   if(workspaceId&&status.workspace?.id&&status.workspace.id!==workspaceId)
+    throw Error('返回的通道与所选工作区不一致，请刷新对话。');
    setConnection(status);
    if(!status.available){setStream('未启动');return;}
+   if(!query){setStream('待选择排程');return;}
+   boundWorkspace=status.workspace?.id||workspaceId;
+   boundQuery=!workspaceId&&boundWorkspace?query+'&workspaceId='+encodeURIComponent(boundWorkspace):query;
    phase='成员与历史';
    const history=await readHistory();
-   if(!current)return;
+   if(!live())return;
    phase='结果连接';
-   events=new EventSource(appPath('/api'+base+'/events'+query));
+   events=new EventSource(appPath('/api'+base+'/events'+boundQuery));
    refreshHistory.current=syncHistory;
    let reconnecting=false;
    events.onopen=()=>{
-    if(!current)return;
+    if(!live())return;
     setStream('已连接');
     const reopened=reconnecting,openedAt=new Date().toISOString();
     setStreamTiming(previous=>({...previous,openedAt,reconnects:previous.reconnects+(reopened?1:0)}));
@@ -306,25 +328,25 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
     reconnecting=false;
    };
    events.onmessage=event=>{
-    if(!current)return;
+    if(!live())return;
     let turn:Turn;
     try{turn=JSON.parse(event.data);}catch{syncHistory();return;}
-    if(!turn?.id)return;
+    if(!turn?.id||turn.workspaceId&&status.workspace?.id&&turn.workspaceId!==status.workspace.id)return;
     const receivedAt=new Date().toISOString();
     setStreamTiming(previous=>({...previous,receivedAt}));
     if(['direct-plan','apply-plan'].includes(turn.mode)&&(inProgress.has(turn.status)||turn.status==='unconfirmed'))directRequests.current.add(turn.id);
     setTurns(items=>mergeTurns(items,[turn]));
    };
    events.onerror=()=>{
-    if(!current)return;
+    if(!live())return;
     reconnecting=true;setStream('正在恢复结果连接');
     const disconnectedAt=new Date().toISOString();
     setStreamTiming(previous=>({...previous,disconnectedAt}));
    };
    if(history?.some(turn=>turn.deliveryId&&(turn.status==='waiting'||turn.status==='unconfirmed')))syncHistory();
-  })().catch(e=>{if(current){if(phase==='成员与历史')setHistoryCheck('failed');setStream('连接失败');showError(e,phase);}});
+  })().catch(e=>{if(live()){if(phase==='成员与历史')setHistoryCheck('failed');setStream('连接失败');showError(e,phase);}});
   return()=>{current=false;refreshHistory.current=undefined;events?.close();document.removeEventListener('visibilitychange',syncWhenVisible);};
- },[opened,refresh,checkedApi,identityQuery,showError]);
+ },[opened,refresh,checkedApi,identityQuery,routeQuery,workspaceId,showError]);
  const currentHead=historyHead?.context===identityQuery?historyHead:undefined;
  const appliedTurns=turns.filter(t=>directRequests.current.has(t.id)&&t.sourceRunId===currentRunId&&t.reply?.applied);
  const activeResultId=contextReady&&(appliedTurns[appliedTurns.length-1]?.reply?.runId||currentHead?.runId);
@@ -385,6 +407,27 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
   if(minimized)refreshHistory.current?.();
   setMinimized(false);
  }
+ function changeWorkspace(next:string){
+  workspaceGeneration.current++;
+  try{
+   if(next)sessionStorage.setItem(workspacePreference,next);
+   else sessionStorage.removeItem(workspacePreference);
+  }catch{}
+  refreshHistory.current=undefined;
+  directRequests.current.clear();
+  setWorkspaceId(next);
+  setConnection(undefined);
+  setTurns([]);
+  setHistoryHead(undefined);
+  setHistoryCheck('pending');
+  setRights({canPlan:false,canApply:false});
+  setApiChecks([]);
+  setStreamTiming({reconnects:0});
+  setError(undefined);
+  setPageFailure(undefined);
+  setDiagnosticTurnId(undefined);
+  setStream('正在连接');
+ }
  const recheck=()=>setRefresh(value=>value+1);
  function minimizeWindow(){
   gesture.current=undefined;
@@ -405,7 +448,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
  }
 
  const inCurrentRun=(turn:Turn)=>!turn.sourceRunId||turn.sourceRunId===currentRunId;
- const active=turns.some(turn=>inCurrentRun(turn)&&inProgress.has(turn.status)),pending=busy||active||!contextReady;
+ const active=turns.some(turn=>inCurrentRun(turn)&&inProgress.has(turn.status)),pending=busy||active||!contextReady||historyCheck!=='passed';
  const canSendContent=Boolean(text.trim())||mode==='consult'&&images.length>0;
  function addImages(files:File[]){
   if(sending.current||!files.length)return;
@@ -440,7 +483,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
    requestId=crypto.randomUUID();
    if(proposal?.mode==='plan'||!proposal&&mode==='plan'&&requestsImmediatePlan(entered))directRequests.current.add(requestId);
    const attachments=proposal?[]:await Promise.all(images.map(image=>encodeImage(image.file)));
-   const turn=await checkedApi('发送消息',base+'/turns',{id:requestId,identity,mode:proposal?(proposal.mode==='plan'?'apply-plan':'apply'):mode,
+   const turn=await checkedApi('发送消息',base+'/turns',{id:requestId,identity,workspaceId:connection.workspace?.id||workspaceId||undefined,mode:proposal?(proposal.mode==='plan'?'apply-plan':'apply'):mode,
     ...(proposal?{proposalId:proposal.id}:{text:entered,allowMove:mode==='plan'&&allowMove,...(attachments.length?{images:attachments}:{})})}) as Turn;
    if(!alive.current)return;
    if(turn.mode==='direct-plan'||turn.mode==='apply-plan')directRequests.current.add(turn.id);
@@ -453,10 +496,11 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
   finally{sending.current=false;if(alive.current)setBusy(false);}
  }
  async function openRun(runId:string){
+  const generation=workspaceGeneration.current;
   try{
    const run=await checkedApi('打开排程','/workbooks/runs/'+encodeURIComponent(runId)+'?view=workbench');
-   if(alive.current)onRunRef.current(run);
-  }catch(e){if(alive.current)showError(e,'打开排程');}
+   if(alive.current&&generation===workspaceGeneration.current)onRunRef.current(run);
+  }catch(e){if(alive.current&&generation===workspaceGeneration.current)showError(e,'打开排程');}
  }
  const diagnosticTurn=turns.find(turn=>turn.id===diagnosticTurnId)??turns[turns.length-1];
  const sessionId=currentHead?.sessionId;
@@ -465,7 +509,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
    {opened&&<aside id={dialogId} ref={windowRef} className="aps-ai-window" hidden={minimized} tabIndex={-1} role="dialog" aria-modal="false" aria-labelledby={title}
     style={bounds?{...bounds,right:'auto',bottom:'auto'}:undefined}
     onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();minimizeWindow();}}}>
-   <header onPointerDown={e=>{if(!(e.target as HTMLElement).closest('button'))beginGesture(e,'move');}}>
+   <header onPointerDown={e=>{if(!(e.target as HTMLElement).closest('button,select,label'))beginGesture(e,'move');}}>
     <div className="aps-ai-window-title" tabIndex={0} role="group" aria-label="移动AI助手窗口，使用方向键" title="拖动标题移动窗口" onKeyDown={e=>adjustWithArrowKey(e,'move')}>
      <AgentIcon/><div><h2 id={title}>AI排程助手</h2><p>{pageLabel}{planLabel&&<> · {planLabel}</>}{sessionId&&<> · 对话 <code title={sessionId}>{sessionId.slice(9,21)}</code></>}</p></div>
     </div>
@@ -475,6 +519,13 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
       onClick={()=>showPanel(panel==='chat'?'diagnostics':'chat')}><ToolbarIcon name="diagnostics"/></button>
      <button type="button" aria-label="最小化" title="最小化（Esc）" onClick={minimizeWindow}><ToolbarIcon name="minimize"/></button>
     </div>
+    <label className="aps-ai-workspace-picker">工作区
+     <select value={workspaceId||connection?.workspace?.id||''} disabled={busy||!workspaces.length}
+      onChange={e=>{if(!sending.current)changeWorkspace(e.target.value);}}>
+      {!(workspaceId||connection?.workspace?.id)&&<option value="">{workspaces.length?'选择工作区':'正在读取…'}</option>}
+      {workspaces.map(item=><option key={item.id} value={item.id} disabled={!item.linked}>{item.id}{item.linked?'':'（未接通）'}</option>)}
+     </select>
+    </label>
    </header>
    {panel==='diagnostics'?
     <ScheduleAssistantDiagnostics identity={identity??{...run,runId:currentRunId}} pageLabel={pageLabel} planLabel={planLabel} currentRunId={currentRunId} connection={connection}
@@ -540,7 +591,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
        onRemove={()=>setImages(items=>items.filter(item=>item.id!==image.id))}/>)}
      </ul>}
      <div className="aps-ai-entry">
-      <textarea ref={composer} aria-label="向APS-Test2提问" value={text} maxLength={4000} rows={3}
+      <textarea ref={composer} aria-label={'向'+(connection?.workspace?.id||workspaceId||'所选工作区')+'提问'} value={text} maxLength={4000} rows={3}
        placeholder={mode==='plan'?'输入要排入的需求编号，可粘贴截图':'输入问题，或直接粘贴截图'}
        onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(mode!=='plan'||rights.canPlan)void send();}}}/>
       <button type="submit" disabled={!connection?.available||pending||!canSendContent||mode==='plan'&&!rights.canPlan}>{busy?'发送中':'发送'}</button>

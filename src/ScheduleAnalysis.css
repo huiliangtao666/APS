@@ -21,6 +21,8 @@
 .aps-ai-window-title{display:flex;align-items:center;gap:9px;flex:1 1 126px;min-width:0;border-radius:4px}
 .aps-ai-agent{display:block;flex:none;width:32px;height:32px;border-radius:9px;background:#dff1f7}
 .aps-ai-window-actions{display:flex;flex:none;gap:6px;margin-left:auto}
+.aps-ai-workspace-picker{display:flex;flex:1 1 100%;align-items:center;gap:9px;color:#456378;cursor:default}
+.aps-ai-workspace-picker select{max-width:100%;min-width:105px;padding:4px 7px;background:#fff;border:1px solid #c6d8e3;border-radius:6px;color:#214b64;font:inherit}
 .aps-ai-window h2,.aps-ai-window h3,.aps-ai-window p{margin:0}
 .aps-ai-window h2{font-size:17px;font-weight:700}
 .aps-ai-window>header p{font-size:11px;color:#5f7586;margin-top:3px}
@@ -28,7 +30,7 @@
 .aps-ai-window .aps-ai-window-actions button{display:grid;place-items:center;width:36px;height:36px;padding:0}
 .aps-ai-window .aps-ai-window-actions button:hover:not([aria-pressed=true]){background:#eaf4f8;border-color:#a9c5d4}
 .aps-ai-window button:disabled{opacity:.5;cursor:default}
-.aps-ai-window button:focus-visible,.aps-ai-window textarea:focus-visible,.aps-ai-window-title:focus-visible,.aps-ai-window-restore:focus-visible{outline:2px solid #3b829f;outline-offset:2px}
+.aps-ai-window button:focus-visible,.aps-ai-window textarea:focus-visible,.aps-ai-workspace-picker select:focus-visible,.aps-ai-window-title:focus-visible,.aps-ai-window-restore:focus-visible{outline:2px solid #3b829f;outline-offset:2px}
 .aps-ai-window .aps-ai-resize-handle{position:absolute;z-index:1;width:24px;height:24px;padding:0;border:0;border-radius:4px;background:transparent;cursor:nwse-resize;touch-action:none}
 .aps-ai-resize-handle::before{content:"";position:absolute;right:4px;bottom:4px;width:13px;height:13px;background:repeating-linear-gradient(135deg,transparent 0 3px,#7193a7 3px 4px);clip-path:polygon(100% 0,100% 100%,0 100%);pointer-events:none}
 .aps-ai-resize-top-left{top:1px;left:1px;transform:rotate(180deg)}

@@ -50,19 +50,24 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  fs.writeFileSync(path.join(db,ref),gzipSync(JSON.stringify(d)));
  fs.writeFileSync(path.join(db,'state.json'),JSON.stringify({datasets:[{id:d.id,versions:[{id:d.id,version:d.version,ref}]}],
   previews:[],records:[],runs:[{id:runId,datasetId:d.id,version:d.version,inputRef:ref,inputHash,resultHash,status:plan.status,selection,result:plan}]}));
- const calls=[],uploadFiles=[],workerResults=new Map(),workerOrders=[];
+ const calls=[],uploadFiles=[],workerResults=new Map(),workerOrders=[],workerDestinations=[];
  let failDispatch=false,loseReceipt=false,timeoutDispatch=false,beforeWorkerReceipt;
- const assistant=createWorkbookAssistant({dataDir:dir,env:{APS_DIALOG_WORKSPACE_ID:'APS-Test2',APS_DIALOG_RETURN_WORKSPACE_ID:'APS-Test2',APS_DIALOG_API_KEY:'fixture-secret',PRAETOR_API_URL:'https://example.test',PRAETOR_BASE_PATH:'/praetor',PRAETOR_APP_DEPLOYMENT_GENERATION:'150',PRAETOR_APP_INSTANCE_ID:'lai_fixture'},
+ const assistant=createWorkbookAssistant({dataDir:dir,env:{APS_DIALOG_WORKSPACE_ID:'APS-Test2',APS_DIALOG_RETURN_WORKSPACE_ID:'APS-Test2',APS_DIALOG_API_KEY:'fixture-secret',
+  PRAETOR_WORKSPACE_ID:'APS-Test2',APS_DIALOG_TARGET_PREFIXES:'APS_DIALOG_DEV,APS_DIALOG_QA',
+  APS_DIALOG_DEV_WORKSPACE_ID:'APS-Dev',APS_DIALOG_DEV_API_KEY:'fixture-dev-secret',APS_DIALOG_DEV_RETURN_WORKSPACE_ID:'APS-Test2',
+  APS_DIALOG_QA_WORKSPACE_ID:'APS-QA',APS_DIALOG_QA_API_KEY:'fixture-qa-secret',APS_DIALOG_QA_RETURN_WORKSPACE_ID:'wrong-caller',
+  PRAETOR_API_URL:'https://example.test',PRAETOR_BASE_PATH:'/praetor',PRAETOR_APP_DEPLOYMENT_GENERATION:'150',PRAETOR_APP_INSTANCE_ID:'lai_fixture'},
   authorize(req,res,next){
    const login=req.get('x-test-user');
    if(!login)return res.sendStatus(401);
    req.apsAssistant={actor:login,role:login==='admin'?'admin':'query'};next();
   },
   fetchRun:async(url,options)=>{
-   const runsUrl='https://example.test/praetor/api/open/workspaces/APS-Test2/runs';
+   const workspace=url.includes('/workspaces/APS-Dev/')?'APS-Dev':'APS-Test2';
+   const runsUrl='https://example.test/praetor/api/open/workspaces/'+workspace+'/runs';
+   assert.equal(options.headers.Authorization,'Bearer '+(workspace==='APS-Dev'?'fixture-dev-secret':'fixture-secret'));
    if(!options.method){
     assert.ok(url.startsWith(runsUrl+'/'));
-    assert.equal(options.headers.Authorization,'Bearer fixture-secret');
     const result=workerResults.get(url.slice(runsUrl.length+1));
     return result?Response.json(result):new Response(null,{status:404});
    }
@@ -75,6 +80,7 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
     for(const file of form.getAll('files'))uploadFiles.push({name:file.name,type:file.type,data:Buffer.from(await file.arrayBuffer()).toString('base64')});
    }else body=JSON.parse(options.body);
    calls.push(body);
+   workerDestinations.push(workspace);
    assert.equal(body.returnTo.path,assistantCallbackPath);assert.equal(body.returnTo.workspaceId,'APS-Test2');
    await beforeWorkerReceipt?.(body.correlationId);
    if(timeoutDispatch)throw new DOMException('private network cause','TimeoutError');
@@ -101,14 +107,14 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
   assert.equal(res.status,202,JSON.stringify(await res.clone().json()));
   return {requestBody,job:await res.json()};
  }
- async function callback(job,answer,{bad=false,event='run.completed',stats={}}={}){
+ async function callback(job,answer,{bad=false,event='run.completed',stats={},workspace=job.workspaceId||'APS-Test2',returnWorkspace='APS-Test2',signWith}={}){
   const delivery='delivery-'+job.id,settings=calls.find(c=>c.correlationId===job.id);
-  const raw=JSON.stringify({correlationId:job.id,returnTo:{workspaceId:'APS-Test2'},text:JSON.stringify(answer),...stats});
-  const digest=createHmac('sha256',bad?'wrong':settings.callbackSecret).update(delivery+'.'+raw).digest('hex');
+  const raw=JSON.stringify({workspaceId:workspace,correlationId:job.id,returnTo:{workspaceId:returnWorkspace},text:JSON.stringify(answer),...stats});
+  const digest=createHmac('sha256',bad?'wrong':signWith||settings.callbackSecret).update(delivery+'.'+raw).digest('hex');
   return request(assistantCallbackPath,{method:'POST',headers:{'content-type':'application/json','x-praetor-event':event,'x-praetor-delivery':delivery,'x-praetor-signature':'sha256='+digest},body:raw});
  }
  function verifiedWorkerReply(job,answer){
-  return {id:job.deliveryId,workspaceId:'APS-Test2',status:'completed',completedAt:new Date().toISOString(),result:JSON.stringify(answer),
+  return {id:job.deliveryId,workspaceId:job.workspaceId||'APS-Test2',status:'completed',completedAt:new Date().toISOString(),result:JSON.stringify(answer),
    returnTo:{workspaceId:'APS-Test2',appId:'aps-test2-r1',path:assistantCallbackPath,correlationId:job.id}};
  }
  const history=async(user='admin',recover=false)=>{
@@ -387,6 +393,37 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.equal(earlyHistory.status,'completed');
  assert.equal(earlyHistory.reply.summary,'结果先于提交回执到达。');
  assert.deepEqual(await history('other'),[]);
+
+ const devConfiguration=await (await request(at+'/status?workspaceId=APS-Dev')).json();
+ assert.equal(devConfiguration.available,true);
+ assert.equal(devConfiguration.workspace.id,'APS-Dev');
+ assert.equal(devConfiguration.defaultWorkspace,'APS-Test2');
+ assert.equal(devConfiguration.workspaces.find(item=>item.id==='APS-QA').linked,false);
+ assert.doesNotMatch(JSON.stringify(devConfiguration),/fixture-dev-secret|fixture-qa-secret/);
+ const devHistory=(recover=false)=>request(at+'/history'+query+'&workspaceId=APS-Dev'+(recover?'&recover=1':''),{headers:{'x-test-user':'admin'}}).then(res=>res.json());
+ const devBefore=await devHistory();
+ assert.notEqual(devBefore.sessionId,originalSession);
+ assert.deepEqual(devBefore.turns,[]);
+ assert.equal((await post({id:randomUUID(),mode:'consult',text:'检查计划',workspaceId:'APS-QA'})).status,503);
+ assert.equal((await post({id:randomUUID(),mode:'apply',proposalId:nextRule.job.id,workspaceId:'APS-Dev'})).status,409);
+ const dev=await submit('consult','由开发工作区核对计划',{workspaceId:'APS-Dev'});
+ assert.equal(dev.job.workspaceId,'APS-Dev');
+ assert.equal(workerDestinations.at(-1),'APS-Dev');
+ const sentDev=calls.at(-1),devPacket=JSON.parse(sentDev.prompt.split('\n').at(-1));
+ assert.equal(devPacket.sessionId,devBefore.sessionId);
+ assert.equal(devPacket.workspaceId,'APS-Dev');
+ assert.deepEqual(devPacket.previous,[]);
+ assert.equal((await post({...dev.requestBody,workspaceId:'APS-Test2'})).status,409);
+ const devReply={state:'answer',summary:'开发工作区确认保留设备原计划。'};
+ assert.equal((await callback(dev.job,devReply,{signWith:calls.find(item=>item.correlationId===early.job.id).callbackSecret})).status,401);
+ assert.equal((await callback(dev.job,devReply,{workspace:'APS-Test2'})).status,404);
+ assert.equal((await callback(dev.job,devReply,{returnWorkspace:'APS-Dev'})).status,404);
+ assert.equal((await callback(dev.job,devReply)).status,204);
+ assert.equal((await devHistory()).turns[0].reply.summary,devReply.summary);
+ assert.ok(!(await history()).some(turn=>turn.id===dev.job.id));
+ const devRecovered=await submit('consult','恢复开发工作区的回执',{workspaceId:'APS-Dev'});
+ workerResults.set(devRecovered.job.deliveryId,verifiedWorkerReply(devRecovered.job,devReply));
+ assert.equal((await devHistory(true)).turns.find(turn=>turn.id===devRecovered.job.id).reply.summary,devReply.summary);
 
  failDispatch=true;
  const failed=await submit('consult','测试发送异常');

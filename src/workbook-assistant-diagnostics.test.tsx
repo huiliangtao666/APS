@@ -25,7 +25,7 @@ test('reply footer identifies measured duration, explicit zero credit, and elaps
  assert.match(reported,/消耗 0 Credit/);
  assert.doesNotMatch(reported,/总用时/);
  const missing=renderToStaticMarkup(<AssistantReplyStats stats={{elapsedMs:102345}}/>);
- assert.match(missing,/思考时间未提供/);
+ assert.doesNotMatch(missing,/思考时间/);
  assert.match(missing,/总用时 102\.3 秒（含等待）/);
  assert.match(missing,/Credit 和 Token 均未上报/);
  assert.match(renderToStaticMarkup(<AssistantReplyStats stats={{totalTokens:5120}}/>),/消耗 5,120 Token/);
