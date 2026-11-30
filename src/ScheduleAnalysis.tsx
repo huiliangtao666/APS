@@ -87,7 +87,7 @@ const errorLabels:Record<string,string>={
  PLAN_EXECUTION_FAILED:'试排或复核失败，未取得可展示的结果。',
  PLAN_INTERRUPTED:'服务重启中断了本次试排。',
 };
-const examples={consult:'为什么这份计划还有需求未排入？',plan:'优先排入 DE400025，可以调整其他已排任务。',rule:'如何增加一条减少换型清洗的排程规则？'};
+const examples={consult:'为什么这份计划还有需求未排入？',plan:'尽量多排几个需求，先分析有哪些调整办法，以及对已排任务的影响。',rule:'如何增加一条减少换型清洗的排程规则？'};
 const inProgress=new Set(['submitting','waiting','calculating']);
 const turnProgress:Record<string,number>={submitting:0,waiting:1,unconfirmed:1,calculating:2,completed:3,failed:3};
 function mergeTurns(turns:Turn[],incoming:Turn[]){
@@ -449,7 +449,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
 
  const inCurrentRun=(turn:Turn)=>!turn.sourceRunId||turn.sourceRunId===currentRunId;
  const active=turns.some(turn=>inCurrentRun(turn)&&inProgress.has(turn.status)),pending=busy||active||!contextReady||historyCheck!=='passed';
- const canSendContent=Boolean(text.trim())||mode==='consult'&&images.length>0;
+ const canSendContent=Boolean(text.trim())||images.length>0;
  function addImages(files:File[]){
   if(sending.current||!files.length)return;
   if(files.some(file=>!isAssistantImageType(file.type)||!file.size)){
@@ -583,7 +583,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
       {(Object.keys(examples) as Mode[]).map(kind=><button key={kind} type="button" aria-pressed={mode===kind} onClick={()=>setMode(kind)}>{modeLabels[kind]}</button>)}
      </div>
      {mode==='plan'&&<label className="aps-ai-checkbox"><input type="checkbox" checked={allowMove} onChange={e=>setAllowMove(e.target.checked)}/>允许调整其他已排任务</label>}
-     {mode==='plan'&&requestsImmediatePlan(text)&&<small>发送后直接试排，校验通过即切换到新排程。</small>}
+     {mode==='plan'&&<small>{requestsImmediatePlan(text)?'调整范围明确时直接试排，校验通过后更新计划；范围待明确时先分析讨论。':'可以直接描述目标、继续追问或粘贴截图；AI 会分析并提出具体调整建议。'}</small>}
      {mode==='plan'&&stream==='已连接'&&!rights.canPlan&&<small>当前账号可以查询排程。调整计划需要排程维护权限。</small>}
      {mode==='rule'&&<small>已有明确建议时，可直接回复「按这条建议执行」。</small>}
      {!!images.length&&<ul className="aps-ai-screenshots" aria-label="待发送图片">
@@ -592,7 +592,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
      </ul>}
      <div className="aps-ai-entry">
       <textarea ref={composer} aria-label={'向'+(connection?.workspace?.id||workspaceId||'所选工作区')+'提问'} value={text} maxLength={4000} rows={3}
-       placeholder={mode==='plan'?'输入要排入的需求编号，可粘贴截图':'输入问题，或直接粘贴截图'}
+       placeholder={mode==='plan'?'描述调整目标，例如“尽量多排几个”“能否减少迟交”，也可粘贴截图':'输入问题，或直接粘贴截图'}
        onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(mode!=='plan'||rights.canPlan)void send();}}}/>
       <button type="submit" disabled={!connection?.available||pending||!canSendContent||mode==='plan'&&!rights.canPlan}>{busy?'发送中':'发送'}</button>
      </div>

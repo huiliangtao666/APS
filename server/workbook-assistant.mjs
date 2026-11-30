@@ -24,7 +24,7 @@ const retryablePlanErrors=new Set(['PLAN_INTERRUPTED','PLAN_EXECUTION_FAILED']);
 const problem=(status,code,message)=>Object.assign(Error(message),{status,code});
 const key=(...items)=>createHash('sha256').update(JSON.stringify(items)).digest('hex');
 const time=()=>new Date().toISOString();
-const effects={consult:['answer','blocked'],plan:['replan','blocked'],'apply-plan':['replan','blocked'],'direct-plan':['replan','blocked'],rule:['proposal','answer','blocked'],apply:['applied','blocked']};
+const effects={consult:['answer','blocked'],plan:['answer','replan','blocked'],'apply-plan':['replan','blocked'],'direct-plan':['replan','blocked'],rule:['proposal','answer','blocked'],apply:['applied','blocked']};
 const demandTokens=text=>new Set(text.toUpperCase().match(/[A-Z0-9][A-Z0-9_-]*/g));
 
 function runStatistics(event={},sentAt,receivedAt){
@@ -212,7 +212,8 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
  function evidence(v,text,targets){
   const p=v.run.result,demands=p.demandResults||[],requested=new Set(targets);
   const words=demandTokens(text);
-  const selected=demands.filter(r=>requested.has(r.id)||words.has(r.id.toUpperCase()));
+  const named=demands.filter(r=>requested.has(r.id)||words.has(r.id.toUpperCase()));
+  const selected=named.length?named:[...demands.filter(r=>r.status!=='scheduled'),...demands.filter(r=>r.status==='scheduled'&&r.lateDays>0),...demands.filter(r=>r.status==='scheduled'&&!(r.lateDays>0))].slice(0,12);
   const selectedIds=new Set(selected.slice(0,8).map(r=>r.id));
   const tasks=(p.tasks||[]).filter(task=>(task.demandIds||[task.orderId]).some(id=>selectedIds.has(id)));
   const index=demandDeliveryEvidence(v.input,p);
@@ -229,19 +230,24 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    taskCount:tasks.length,timeUnit:p.timeUnit||'day',minuteOrigin:v.identity.minuteOrigin,
    tasks:tasks.slice(0,10).map(t=>({id:t.id,demandIds:(t.demandIds||[t.orderId]).filter(id=>selectedIds.has(id)),
     operation:t.operation||t.routeStepId,machine:t.machine,crew:t.crew,people:t.people,tools:t.tools,start:t.start,end:t.end})),
-   demands:selected.slice(0,8).map(r=>({id:r.id,product:r.productId,quantity:r.quantity,unit:r.unit,status:r.status,reason:demandDeliveryExplanation(v.input,p,r,index).slice(0,210),
+   demands:selected.slice(0,12).map(r=>({id:r.id,product:r.productId,quantity:r.quantity,unit:r.unit,status:r.status,reason:demandDeliveryExplanation(v.input,p,r,index).slice(0,210),
     due:workbookDateLabel(r.latestArrivalDay,v.identity.dayZero),arrival:workbookDateLabel(r.arrivalDay,v.identity.dayZero),lateDays:r.lateDays}))};
  }
- function payloadContext(v,text,targets){return {runId:v.run.id,version:v.run.version,dataset:v.run.datasetId,...evidence(v,text,targets)};}
+ function payloadContext(v,text,targets,{plan=false}={}){return {runId:v.run.id,version:v.run.version,dataset:v.run.datasetId,...evidence(v,text,targets),
+  ...(plan?{adjustmentScope:{unplannedDemandIds:v.run.result.demandResults.filter(r=>r.status!=='scheduled').map(r=>r.id),
+   scheduledDemandIds:v.run.result.demandResults.filter(r=>r.status==='scheduled').map(r=>r.id)}}:{})};}
  const runUrl=worker=>worker.url+'/api/open/workspaces/'+encodeURIComponent(worker.workspace)+'/runs';
  const callbackKey=job=>job?.workspaceId?createHmac('sha256',signatureSecret).update('aps-assistant:'+job.workspaceId+':'+job.id).digest('hex'):signatureSecret;
  function acceptResult(job,result){
   if(job.mode==='plan'&&result.state==='replan'){
    const run=workbook.readRun(job.identity.runId);
-   const executionPlan=job.targets?.length&&run?.result&&assistantExecutionPlan(job.targets,result,run);
+   const targets=job.targets?.length?job.targets:result.executionPlan?.priorityDemandIds;
+   const existing=new Set(run?.result?.demandResults.map(demand=>demand.id));
+   const validTargets=Array.isArray(targets)&&targets.length>0&&new Set(targets).size===targets.length&&targets.every(id=>existing.has(id));
+   const executionPlan=validTargets&&run?.result&&assistantExecutionPlan(targets,result,run);
    if(!executionPlan)return save({...job,status:'completed',code:undefined,reply:{state:'blocked',
-    summary:job.targets?.length?'方案的试排范围与当前排程不一致，请重新分析。':'请补充要调整的需求编号。',findings:[],recommendations:[]}});
-   return save({...job,status:'completed',code:undefined,reply:{...result,executionPlan}});
+    summary:'建议的执行范围尚未明确，或与当前排程不一致。请继续说明目标，让 AI 完善具体调整方案。',findings:result.findings,recommendations:result.recommendations}});
+   return save({...job,targets:[...targets],status:'completed',code:undefined,reply:{...result,executionPlan}});
   }
   if(!['apply-plan','direct-plan'].includes(job.mode)||result.state!=='replan')return save({...job,status:'completed',code:undefined,reply:result});
   return startExecution(job,result);
@@ -418,7 +424,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const confirmation=mode==='apply'||mode==='apply-plan';
    if(typeof id!=='string'||!uuid.test(id)||!Object.hasOwn(effects,mode)||mode==='direct-plan'||typeof requestedMove!=='boolean'||
     (confirmation?!uuid.test(String(proposalId||''))||requestedMove||!!text||req.body.images!==undefined:
-     proposalId!==undefined||text.length>4000||(!text&&mode!=='consult')))
+     proposalId!==undefined||text.length>4000))
     throw problem(422,'ASSISTANT_INPUT','请填写有效的问题或选择待确认的建议。');
    if(!rights(user,mode))throw problem(403,'ASSISTANT_ACTION','当前账号无权执行这项操作。');
    const v=context(ref,req);
@@ -427,7 +433,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    if(!confirmation&&!text&&!images.length)throw problem(422,'ASSISTANT_INPUT','请填写问题或添加图片。');
    const imageFiles=images.length?images.map(image=>image.name):undefined;
    const imageFingerprint=images.length?key(...images.map(image=>[image.type,image.digest])):undefined;
-   const question=text||(!confirmation?'请结合当前排程分析截图。':'');
+   const question=text||(!confirmation?(mode==='plan'?'请结合当前排程分析截图，并讨论可行的调整建议。':'请结合当前排程分析截图。'):'');
    const requestFingerprint=key(mode,proposalId,requestedMove,text,imageFingerprint);
    const prior=read(id);
    if(prior){
@@ -461,7 +467,8 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    }
    if((confirmation||textApproval)&&(!proposal||alreadyHandled(proposal)))
     throw problem(409,'ASSISTANT_PROPOSAL_INVALID','建议已执行或已失效，请查看对话中的最新状态。');
-   const direct=mode==='plan'&&!textApproval&&requestsImmediatePlan(text);
+   const requestedTargets=mode==='plan'&&!textApproval?planTargets(v.run.result.demandResults,text):[];
+   const direct=mode==='plan'&&!textApproval&&requestedTargets.length>0&&requestsImmediatePlan(text);
    const workMode=textApproval?(proposal.mode==='rule'?'apply':'direct-plan'):direct?'direct-plan':mode;
    const planConfirmation=workMode==='apply-plan'||!!proposal&&workMode==='direct-plan';
    if(!rights(user,workMode==='direct-plan'?'apply-plan':workMode))
@@ -471,10 +478,9 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
     const protection=assistantPlanProtection(workbook,v.run,v.input);
     if(protection)throw problem(422,'ASSISTANT_PLAN_PROTECTED',protection);
    }
-   const targets=planConfirmation?proposal.targets:mode==='plan'?planTargets(v.run.result.demandResults,text):[];
+   const targets=planConfirmation?proposal.targets:requestedTargets;
    if(textApproval&&planConfirmation&&planTargets(v.run.result.demandResults,text).some(id=>!targets.includes(id)))
     throw problem(409,'ASSISTANT_APPROVAL_SCOPE_CHANGED','本条消息提到了原建议范围外的需求，请先更新方案。');
-   if(direct&&!targets.length)throw problem(422,'ASSISTANT_DEMAND_REQUIRED','请明确要调整的需求编号，或在对话中先取得调整建议。');
    const allowMove=planConfirmation?proposal.allowMove:requestedMove;
    const confirmedAt=proposal||direct?time():undefined;
    if(planConfirmation){
@@ -483,10 +489,10 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
      createdAt:confirmedAt,sessionId:scope.id,localExecution:true},proposal.reply);
     return res.status(202).json(visible(executing));
    }
-   const prompt=assistantInstruction({mode:workMode,text:proposal?.text||question,context:payloadContext(v,proposal?.text||text,targets),targets,allowMove,imageFiles,
+   const prompt=assistantInstruction({mode:workMode,text:proposal?.text||question,context:payloadContext(v,proposal?.text||text,targets,{plan:['plan','direct-plan'].includes(workMode)}),targets,allowMove,imageFiles,
     approved:confirmedAt?{id,confirmedAt,...(proposal?{proposalId:proposal.id,reply:proposal.reply}:{}),
      ...(direct||textApproval?{source:'message',confirmationText:text}:{source:'button'})}:undefined,
-    workspaceId:worker.workspace,sessionId:scope.id,history:history.filter(j=>j.status==='completed').slice(-6).map(j=>({question:j.text,summary:j.reply?.summary}))});
+    workspaceId:worker.workspace,sessionId:scope.id,history:history.filter(j=>j.status==='completed').slice(-6).map(j=>({question:j.text,summary:j.reply?.summary,targets:j.targets,recommendations:j.reply?.recommendations}))});
    if(Buffer.byteLength(prompt)>32*1024)throw problem(422,'ASSISTANT_INPUT_TOO_LARGE','问题和相关资料较多，请缩短本次问题。');
    const job=save({id,workspaceId:worker.workspace,requestFingerprint,sessionId:scope.id,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,proposalId:proposal?.id,approvalId:confirmedAt?id:undefined,confirmedAt,
     text:mode==='apply'?'确认执行本条规则建议':question,imageFiles,imageFingerprint,createdAt:time(),status:'submitting'});
