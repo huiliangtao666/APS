@@ -12,7 +12,7 @@ import {assistantConfig} from './companion/operations.mjs';
 import {readAssistantImages} from './workbook-assistant-images.mjs';
 import {approvesPreviousPlan,requestsImmediatePlan} from '../src/lib/assistant-plan-intent.ts';
 import {currentWorkbookRuns,workbookPlanId} from './workbook-read-metadata.mjs';
-import {collaborationRoles} from './collaboration-state.mjs';
+import {workspaceRoles} from './collaboration-business-content.mjs';
 
 export const assistantCallbackPath='/praetor/agent-result';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -106,7 +106,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
  try{workers=assistantWorkers(env);}catch{/* Surface invalid configuration through status. */}
  const legacyWorkspace=env.APS_DIALOG_WORKSPACE_ID||'APS-Test2';
  const defaultWorkspace=[env.APS_DIALOG_DEFAULT_WORKSPACE_ID,legacyWorkspace,...workers.keys()].find(id=>workers.has(id))||legacyWorkspace;
- const workspaceIds=[...new Set([defaultWorkspace,...collaborationRoles,'APS-Design',...workers.keys()])];
+ const workspaceIds=[...new Set([defaultWorkspace,...workspaceRoles.map(role=>role.id),...workers.keys()])];
  const identity=authorize?true:readPraetorIdentityConfig(env);
  const store=identity&&!authorize?openStore(dataDir):null;
  const configured=!!workers.size&&!!identity&&env.PRAETOR_APP_MODE!=='dev';
@@ -175,7 +175,8 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   if(!configured){const s=status();return res.status(503).json({error:s.code,message:s.message});}
   return conversationPrincipal(req,res,next);
  };
- function conversations(actor){
+ function conversations(user,selectedId){
+  const {actor,role}=user;
   let files;
   try{files=fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}
   const {datasets,runs}=workbook.readMetadata();
@@ -185,16 +186,20 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   for(const name of files){
    if(!name.endsWith('.json'))continue;
    const job=read(name.slice(0,-5));
-   if(job?.actor!==actor||!job.identity)continue;
+   if(typeof job?.actor!=='string'||!job.actor||!job.identity||(role!=='admin'&&job.actor!==actor))continue;
    const {datasetId,version,runId}=job.identity;
    const planId=workbookPlanId(runById.get(runId)||{id:runId});
-   const id=job.sessionId||(worker?sessionKey(actor,job.identity,planId):'aps-plan-'+key(actor,datasetId,version,planId));
-   const conversation=archive.get(id)||{id,datasetId,datasetName:datasetById.get(datasetId)?.name||datasetId,
+   const owner=job.actor,workspaceId=jobWorkspace(job);
+   const id=job.sessionId||sessionKey(workspaceId,owner,job.identity,planId);
+   if(selectedId&&id!==selectedId)continue;
+   const archiveKey=key(owner,id);
+   const conversation=archive.get(archiveKey)||{id,workspaceId,account:{id:key(owner),username:owner.slice(owner.lastIndexOf('#')+1),own:owner===actor},
+    datasetId,datasetName:datasetById.get(datasetId)?.name||datasetId,
     version,runId:planId,startedAt:job.createdAt,updatedAt:job.updatedAt||job.createdAt,turns:[]};
    conversation.turns.push(visible(job));
    if(job.createdAt<conversation.startedAt)conversation.startedAt=job.createdAt;
    if((job.updatedAt||job.createdAt)>conversation.updatedAt)conversation.updatedAt=job.updatedAt||job.createdAt;
-   archive.set(id,conversation);
+   archive.set(archiveKey,conversation);
   }
   return [...archive.values()].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
  }
@@ -357,8 +362,9 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   const base='/assistant';
   router.get(base+'/status',(req,res)=>{
    const {mode,diagnostics:{deploymentGeneration,appInstanceId,serverTime}}=assistantConfig(env);
-   const workspaceId=req.query.workspaceId??defaultWorkspace;
    const platformBase=(env.PRAETOR_BASE_PATH||'').replace(/^\/+|\/+$/g,'');
+   const workspaceId=req.query.workspaceId??defaultWorkspace;
+   const known=workspaceIds.includes(workspaceId);
    const workbenchPath=(platformBase?'/'+platformBase:'')+'/workbench'+(workers.has(workspaceId)?'/'+encodeURIComponent(workspaceId):'');
    const workspace=env.PRAETOR_WORKSPACE_ID||workers.get(defaultWorkspace)?.returnWorkspace;
    const appCenterPath=workspace?(platformBase?'/'+platformBase:'')+'/app/'+encodeURIComponent(workspace):undefined;
@@ -366,18 +372,17 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const workbenchOrigin=platform&&['http:','https:'].includes(platform.protocol)?platform.origin:undefined;
    res.set('Cache-Control','no-store');
    res.json({...status(workspaceId),workbenchPath,appCenterPath,workbenchOrigin,runtime:{mode:mode==='dev'?'dev':'prod',deploymentGeneration,appInstanceId,serverTime},
-    defaultWorkspace,workspaces:workspaceIds.map(id=>({id,linked:workers.has(id)})),
-    ...(workspaceIds.includes(workspaceId)?{workspace:{id:workspaceId}}:{})});
+    defaultWorkspace,workspaces:workspaceIds.map(id=>({id,linked:workers.has(id)})),...(known?{workspace:{id:workspaceId}}:{})});
   });
   router.get(base+'/conversations',conversationPrincipal,api((req,res)=>{
    const user=req.apsAssistant;
-   const items=conversations(user.actor).map(({turns,...item})=>({...item,count:turns.length,
+   const items=conversations(user).map(({turns,...item})=>({...item,count:turns.length,
     title:[...turns].sort((a,b)=>a.createdAt.localeCompare(b.createdAt))[0]?.text?.slice(0,90)||'排程对话'}));
-   res.set('Cache-Control','private, no-store').json({user:user.name||'当前登录用户',items});
+   res.set('Cache-Control','private, no-store').json({user:user.name||'当前登录用户',scope:user.role==='admin'?'all':'own',items});
   }));
   router.get(base+'/conversations/:id',conversationPrincipal,api((req,res)=>{
-   const item=conversations(req.apsAssistant.actor).find(conversation=>conversation.id===req.params.id);
-   if(!item)throw problem(404,'ASSISTANT_CONVERSATION_NOT_FOUND','当前账号下未找到此对话。');
+   const [item]=conversations(req.apsAssistant,req.params.id);
+   if(!item)throw problem(404,'ASSISTANT_CONVERSATION_NOT_FOUND','未找到可查看的排程对话。');
    item.turns.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
    res.set('Cache-Control','private, no-store').json(item);
   }));

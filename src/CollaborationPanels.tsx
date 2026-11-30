@@ -11,7 +11,8 @@ type Entry={id:string;title:string;number?:number;sequence?:number;fileCount?:nu
  attachments?:{label:string;file:string}[]};
 type RecordPage={items:Entry[];note?:string;links?:SourceLink[];limited?:boolean};
 type IssueEntry=Entry&{resolution:string;comments:{id:number;at:string;text:string}[]};
-type Conversation={id:string;datasetId:string;datasetName:string;version:number;title:string;updatedAt:string;count:number};
+type ConversationAccount={id:string;username:string;own:boolean};
+type Conversation={id:string;workspaceId?:string;account?:ConversationAccount;datasetId:string;datasetName:string;version:number;title:string;updatedAt:string;count:number};
 type ConversationTurn={id:string;text?:string;createdAt:string;status:string;mode:string;reply?:{summary?:string;findings?:string[];recommendations?:string[]}};
 const records='/collaboration/business';
 const conversations='/workbooks/assistant/conversations';
@@ -122,27 +123,38 @@ export function ProjectKnowledge({api}:{api:QueryApi}){
 
 export function ConversationDesk({api,controls}:{api:QueryApi;controls:ReactNode}){
  const [selection,setSelection]=useState('');
- const listing=useRecord<{user:string;items:Conversation[]}>(api,conversations);
+ const listing=useRecord<{user:string;scope?:'all'|'own';items:Conversation[]}>(api,conversations);
  const items=listing.data?.items||[];
  const current=items.find(item=>item.id===selection)||items[0];
  const detail=useRecord<Conversation&{turns:ConversationTurn[]}>(api,current&&conversations+'/'+encodeURIComponent(current.id));
- const datasets=new Map<string,Conversation[]>();
- for(const item of items)datasets.set(item.datasetId,[...(datasets.get(item.datasetId)||[]),item]);
+ const accounts=new Map<string,{username:string;datasets:Map<string,Conversation[]>}>();
+ for(const item of items){
+  const id=item.account?.id||'self';
+  const account=accounts.get(id)||{username:item.account?.username||listing.data?.user||'当前登录用户',datasets:new Map<string,Conversation[]>()};
+  const group=account.datasets.get(item.datasetId)||[];
+  group.push(item);
+  account.datasets.set(item.datasetId,group);
+  accounts.set(id,account);
+ }
+ const username=current?.account?.username||listing.data?.user||'用户';
  function refresh(){listing.retry();detail.retry();}
  return <WorkspaceColumns label="排程对话" left={<>
-  <header className="ai-list-header"><h2>{listing.data?.user||'排程对话'}</h2><button type="button" onClick={refresh}>刷新</button></header>
-  <Status {...listing}/>{listing.data&&!items.length&&<p>当前账号暂无已保存的排程对话。</p>}
-  {[...datasets.values()].map(group=><section key={group[0].datasetId}>
-   <h3>{group[0].datasetName}</h3><div className="ai-record-list">{group.map(item=><button key={item.id} type="button" aria-pressed={current?.id===item.id} onClick={()=>setSelection(item.id)}>
-    <strong>{item.title}</strong><small>V{item.version} · {item.count} 轮 · {displayTime(item.updatedAt)}</small>
-   </button>)}</div>
+  <header className="ai-list-header"><h2>{listing.data?.scope==='all'?'所有用户的排程对话':'排程对话'}</h2><button type="button" onClick={refresh}>刷新</button></header>
+  <Status {...listing}/>{listing.data&&!items.length&&<p>暂无已保存的排程对话。</p>}
+  {[...accounts].map(([id,account])=><section key={id} className="ai-conversation-account" aria-label={account.username}>
+   <h3>{account.username}</h3>
+   {[...account.datasets.values()].map(group=><div key={group[0].datasetId}>
+    <h4>{group[0].datasetName}</h4><div className="ai-record-list">{group.map(item=><button key={item.id} type="button" aria-pressed={current?.id===item.id} onClick={()=>setSelection(item.id)}>
+     <strong>{item.title}</strong><small>{item.workspaceId&&item.workspaceId+' · '}V{item.version} · {item.count} 轮 · {displayTime(item.updatedAt)}</small>
+    </button>)}</div>
+   </div>)}
   </section>)}
  </>} right={<>
-  <div className="ai-conversation-controls">{controls}</div>
+  {current?.account?.own!==false&&<div className="ai-conversation-controls">{controls}</div>}
   <Status {...detail}/>
-  {current&&<h2>{current.datasetName} · V{current.version}</h2>}
+  {current&&<h2>{username} · {current.datasetName} · V{current.version}{current.workspaceId&&' · '+current.workspaceId}</h2>}
   {detail.data?.turns.map(turn=><section className="ai-chat-turn" key={turn.id}>
-   <div className="ai-chat-user"><small>{listing.data?.user||'用户'} · {displayTime(turn.createdAt)}</small><p>{turn.text||requestText[turn.mode]||'排程请求'}</p></div>
+   <div className="ai-chat-user"><small>{username} · {displayTime(turn.createdAt)}</small><p>{turn.text||requestText[turn.mode]||'排程请求'}</p></div>
    <div className="ai-chat-reply"><small>AI 排程助手 · {progress[turn.status]||turn.status}</small>
     {turn.reply?.summary&&<p>{turn.reply.summary}</p>}
     {turn.reply?.findings?.length?<ul>{turn.reply.findings.map((finding,index)=><li key={index}>{finding}</li>)}</ul>:null}

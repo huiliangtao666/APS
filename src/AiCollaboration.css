@@ -58,6 +58,10 @@
 .ai-attachments a { display: inline-block; padding: 6px 10px; border: 1px solid var(--ai-line); border-radius: 7px; background: var(--ai-panel); }
 .ai-attachments small { margin-left: 5px; color: #526977; white-space: nowrap; }
 .ai-list-header, .ai-conversation-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ai-conversation-account { border-top: 1px solid var(--ai-line); margin-top: 15px; padding-top: 12px; }
+.ai-conversation-account h3 { margin: 0 0 10px; overflow-wrap: anywhere; }
+.ai-conversation-account h4 { margin: 10px 0 0; color: #526977; font-size: 13px; overflow-wrap: anywhere; }
+.ai-conversation-account .ai-record-list { margin-top: 6px; }
 .ai-conversation-controls { justify-content: flex-start; padding-bottom: 13px; margin-bottom: 17px; border-bottom: 1px solid var(--ai-line); }
 .ai-conversation-controls select { max-width: 100%; }
 .ai-chat-turn { display: grid; gap: 8px; margin: 15px 0; min-width: 0; }

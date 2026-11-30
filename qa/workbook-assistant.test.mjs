@@ -35,6 +35,54 @@ test('a saved legacy proposal carries its stated priority and delivery protectio
  assert.deepEqual(plan,{priorityDemandIds:['DE400060','DE400058'],keepDeliveryDemandIds:['DE400008']});
 });
 
+test('collaboration archives group users for administrators and enforce ownership for members',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aps-ai-archive-'));
+ const jobs=path.join(dir,'aps-assistant');fs.mkdirSync(jobs);
+ const identity={datasetId:'D1',version:3,runId:'RUN1',fingerprint:'FROZEN'};
+ const secretIssuer='test-identity-issuer';
+ const owner=login=>secretIssuer+'#'+login;
+ const seed=(login,text,createdAt,sessionId)=>{
+  const id=randomUUID();
+  fs.writeFileSync(path.join(jobs,id+'.json'),JSON.stringify({id,actor:owner(login),identity,mode:'consult',status:'completed',
+   text,createdAt,updatedAt:createdAt,sessionId,reply:{state:'answer',summary:'回复 '+text}}));
+ };
+ seed('planner.alpha','先看资源','2026-11-29T01:00:00.000Z');
+ seed('planner.alpha','再查工装','2026-11-29T02:00:00.000Z');
+ seed('planner.beta','查看料况','2026-11-29T03:00:00.000Z','aps-plan-beta');
+ seed('admin','管理员自己的查询','2026-11-29T04:00:00.000Z','aps-plan-admin');
+ const app=express(),router=express.Router();
+ let adminRole='admin';
+ const assistant=createWorkbookAssistant({dataDir:dir,env:{},authorize(req,res,next){
+  const login=req.get('x-test-user');
+  if(!login)return res.sendStatus(401);
+  req.apsAssistant={actor:owner(login),role:login==='admin'?adminRole:'member',name:login};next();
+ }});
+ assistant.register(router,{readMetadata:()=>({datasets:[{id:'D1',name:'模拟排程'}],runs:[{id:'RUN1'}]})});
+ app.use(router);
+ const server=app.listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));fs.rmSync(dir,{recursive:true,force:true});});
+ const get=(login,suffix='')=>fetch('http://127.0.0.1:'+server.address().port+'/assistant/conversations'+suffix,{headers:login?{'x-test-user':login}:{}});
+ assert.equal((await get()).status,401);
+ const response=await get('admin');
+ assert.equal(response.headers.get('cache-control'),'private, no-store');
+ const all=await response.json();
+ assert.equal(all.scope,'all');
+ assert.deepEqual(all.items.map(item=>[item.account.username,item.account.own,item.count]),[['admin',true,1],['planner.beta',false,1],['planner.alpha',false,2]]);
+ assert.doesNotMatch(JSON.stringify(all),new RegExp(secretIssuer));
+ const alpha=all.items.find(item=>item.account.username==='planner.alpha');
+ assert.equal(alpha.title,'先看资源');
+ const detail=await (await get('admin','/'+alpha.id)).json();
+ assert.deepEqual(detail.turns.map(turn=>turn.text),['先看资源','再查工装']);
+ assert.equal(detail.account.username,'planner.alpha');
+ const mine=await (await get('planner.alpha')).json();
+ assert.equal(mine.scope,'own');
+ assert.deepEqual(mine.items.map(item=>[item.id,item.account.id,item.account.own]),[[alpha.id,alpha.account.id,true]]);
+ assert.equal((await get('planner.alpha','/aps-plan-beta')).status,404);
+ adminRole='member';
+ assert.equal((await get('admin','/'+alpha.id)).status,404);
+});
+
 test('assistant isolates users, returns consultation evidence, and saves a verified replan only after confirmation',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aps-ai-window-'));
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -434,6 +482,8 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  const devRecovered=await submit('consult','恢复开发工作区的回执',{workspaceId:'APS-Dev'});
  workerResults.set(devRecovered.job.deliveryId,verifiedWorkerReply(devRecovered.job,devReply));
  assert.equal((await devHistory(true)).turns.find(turn=>turn.id===devRecovered.job.id).reply.summary,devReply.summary);
+ const multiWorkspaceArchive=await (await request(at+'/conversations',{headers:{'x-test-user':'admin'}})).json();
+ assert.ok(multiWorkspaceArchive.items.some(item=>item.id===devBefore.sessionId&&item.workspaceId==='APS-Dev'));
 
  failDispatch=true;
  const failed=await submit('consult','测试发送异常');

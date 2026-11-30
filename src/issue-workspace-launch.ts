@@ -32,7 +32,7 @@ export async function issueWorkspaceUrl(portal:string,{id,requestId,recover}:Iss
 }
 
 function launchFromHost(){
- if(window.parent===window)return;
+ if(typeof window==='undefined'||window.parent===window)return;
  try{
   const host=window.parent.location;
   if(!appCenterPath.test(host.pathname)||!host.hash.startsWith(issueHash))return;
