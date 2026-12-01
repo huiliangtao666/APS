@@ -91,6 +91,13 @@
 .ai-rule-source { padding: 12px 0; border-bottom: 1px solid var(--ai-line); }
 .ai-rule-source p { margin: 6px 0; font-size: 13px; }
 .ai-rule-source pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--ai-panel); border-radius: 6px; max-width: 100%; }
+.ai-rule-explanation p, .ai-rule-example p, .ai-rule-origins p { line-height: 1.85; }
+.ai-rule-example { border-left: 3px solid #397e9c; padding: 1px 16px; background: #f2f8fb; margin: 20px 0; }
+.ai-rule-evidence { margin: 16px 0; border: 1px solid var(--ai-line); border-radius: 8px; padding: 13px 15px; }
+.ai-rule-evidence > summary { font-weight: 600; }
+.ai-rule-observation { border-bottom: 1px solid var(--ai-line); padding: 10px 0; }
+.ai-rule-observation p, .ai-rule-reference { font-size: 13px; color: #536877; overflow-wrap: anywhere; }
+.ai-rule-reference { border-top: 1px solid var(--ai-line); padding-top: 14px; }
 @media (max-width: 760px) {
   .ai-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(10rem, 35%) minmax(0, 1fr); }
   .ai-column-list { border-right: 0; border-bottom: 1px solid var(--ai-line); }

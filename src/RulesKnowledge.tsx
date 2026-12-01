@@ -1,60 +1,70 @@
 import {useEffect,useState,type ReactNode} from 'react';
 import type {QueryApi} from './QueryReportsTypes';
 
-type Snapshot={sha:string;ruleCount:number;sourceFileCount:number;representedFileCount:number;method:string};
+type Snapshot={sha:string;ruleCount:number;sourceEntryCount:number;sourceFileCount:number;representedFileCount:number;method:string};
 type Group={id:string;title:string;count:number};
-type Item={id:string;number:number;title:string;summary:string;category:string;kind:string};
+type Item={id:string;number:number;title:string;summary:string;category:string;kind:string;sourceEntryCount:number;sourceCount:number};
 type Listing={snapshot:Snapshot;groups:Group[];kinds:Group[];items:Item[];total:number;page:number;pages:number};
-type Detail=Item&{details:string[];tags?:string[];inputOrigin?:string;snapshot:Snapshot;sources:{path:string;line:number;symbol:string;url:string;sha256:string;excerpt:string}[]};
+type Source={path:string;line:number;symbol:string;url:string;sha256:string;excerpt:string};
+type Detail=Item&{details:string[];example?:string;tags?:string[];inputOrigins:string[];snapshot:Snapshot;sources:Source[];
+ originSummary:{kind:string;label:string;count:number;description:string}[];observations:{id:string;title:string;details:string[];kind:string}[]};
 const endpoint='/collaboration/rules';
 
 export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNode}){
- const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[category,setCategory]=useState(''),[kind,setKind]=useState(''),[page,setPage]=useState(1);
+ const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[category,setCategory]=useState(''),[page,setPage]=useState(1);
  const [listing,setListing]=useState<Listing>(),[selection,setSelection]=useState(''),[detail,setDetail]=useState<Detail>();
  const [listError,setListError]=useState(''),[detailError,setDetailError]=useState(''),[loading,setLoading]=useState(true),[attempt,retry]=useState(0);
  useEffect(()=>{const timer=setTimeout(()=>{setSearch(query);setPage(1);},250);return()=>clearTimeout(timer);},[query]);
  useEffect(()=>{
   let active=true;setLoading(true);setListError('');
-  const params=new URLSearchParams({q:search,category,kind,page:String(page)});
+  const params=new URLSearchParams({q:search,category,page:String(page)});
   api(endpoint+'?'+params).then((result:Listing)=>{if(active){setListing(result);setSelection(previous=>result.items.some(item=>item.id===previous)?previous:result.items[0]?.id||'');setLoading(false);}})
    .catch(error=>{if(active){setListError(error.message);setLoading(false);}});
   return()=>{active=false;};
- },[api,search,category,kind,page,attempt]);
+ },[api,search,category,page,attempt]);
  useEffect(()=>{
   let active=true;setDetail(undefined);setDetailError('');
   if(selection)api(endpoint+'/'+encodeURIComponent(selection)).then(result=>{if(active)setDetail(result);}).catch(error=>{if(active)setDetailError(error.message);});
   return()=>{active=false;};
  },[api,selection,attempt]);
  const label=(groups:Group[]|undefined,id:string)=>groups?.find(group=>group.id===id)?.title||id;
+ const renderSource=(source:Source,index:number)=><section key={source.path+':'+source.line+':'+index} className="ai-rule-source">
+  <a href={source.url} target="_blank" rel="noreferrer">{source.path} · 第 {source.line} 行 ↗</a>
+  <details><summary>核对该位置的原始实现</summary>{source.symbol&&<p>对应函数或配置为 <code>{source.symbol}</code>。</p>}<pre>{source.excerpt}</pre><p>文件校验值：<code>{source.sha256}</code></p></details>
+ </section>;
  return <section className="ai-columns ai-rules-columns" aria-label="规则与约束">
   <aside className="ai-column-list" aria-label="规则与约束清单">{navigation}
    <div className="ai-rules-filters">
-    <label>搜索规则<input type="search" value={query} placeholder="规则、参数、业务词或来源文件" onChange={event=>setQuery(event.target.value)}/></label>
+    <label>搜索业务规则<input type="search" value={query} placeholder="例如：待检、合批、人员、先到期先用" onChange={event=>setQuery(event.target.value)}/></label>
     <label>业务分类<select value={category} onChange={event=>{setCategory(event.target.value);setPage(1);}}><option value="">全部业务分类</option>{listing?.groups.map(group=><option key={group.id} value={group.id}>{group.title}（{group.count}）</option>)}</select></label>
-    <label>条目类型<select value={kind} onChange={event=>{setKind(event.target.value);setPage(1);}}><option value="">全部条目类型</option>{listing?.kinds.map(group=><option key={group.id} value={group.id}>{group.title}（{group.count}）</option>)}</select></label>
    </div>
    {listError&&<p role="alert">{listError} <button type="button" onClick={()=>retry(n=>n+1)}>重试</button></p>}
-   <p role="status">{loading?'正在读取规则清单…':`找到 ${listing?.total||0} 项 / 清单共 ${listing?.snapshot.ruleCount||0} 项`}</p>
+   <p role="status">{loading?'正在读取业务规则…':`找到 ${listing?.total||0} 条 / 共 ${listing?.snapshot.ruleCount||0} 条业务规则`}</p>
    <div className="ai-record-list" aria-busy={loading}>{!loading&&listing?.items.map(item=><button key={item.id} type="button" aria-pressed={selection===item.id} onClick={()=>setSelection(item.id)}>
-    <strong>{item.number}. {item.title}</strong><small>{label(listing.groups,item.category)} · {label(listing.kinds,item.kind)}</small>
+    <strong>{item.number}. {item.title}</strong><small>{label(listing.groups,item.category)}</small>
    </button>)}</div>
    {!loading&&!listError&&!listing?.items.length&&<p>未找到匹配规则，可调整关键词或筛选条件。</p>}
    {listing&&<div className="ai-rules-pagination"><button type="button" disabled={loading||listing.page<=1} onClick={()=>setPage(listing.page-1)}>上一页</button><span>{listing.page} / {listing.pages}</span><button type="button" disabled={loading||listing.page>=listing.pages} onClick={()=>setPage(listing.page+1)}>下一页</button></div>}
   </aside>
   <article className="ai-column-detail" aria-label="规则与约束说明及来源">
-   {listing&&<p className="ai-notice">{listing.snapshot.method}<br/>源码版本 {listing.snapshot.sha.slice(0,12)} · 扫描 {listing.snapshot.sourceFileCount} 项实现文件</p>}
+   {listing&&<p className="ai-notice">{listing.snapshot.method}</p>}
    {detailError&&<p role="alert">{detailError} <button type="button" onClick={()=>retry(n=>n+1)}>重试详情</button></p>}
    {!detail&&!detailError&&<p>{selection?'正在读取规则说明…':'从左侧选择规则查看详细说明和来源。'}</p>}
-   {detail&&<><header className="ai-record-header"><h2>{detail.number}. {detail.title}</h2><p>{label(listing?.groups,detail.category)} · {label(listing?.kinds,detail.kind)} · {detail.id}</p></header>
-    <p className="ai-entry-lead">{detail.summary}</p><h3>业务说明</h3><ul>{detail.details.map((line,index)=><li key={index}>{line}</li>)}</ul>
-    {!!detail.tags?.length&&<p>相关对象：{detail.tags.join('、')}</p>}
-    <h3>实现来源</h3>{detail.sources.map((source,index)=><section key={source.path+':'+source.line+':'+index} className="ai-rule-source">
-     <a href={source.url} target="_blank" rel="noreferrer">{source.path} · 第 {source.line} 行 ↗</a>
-     {source.symbol&&<p>函数或配置：<code>{source.symbol}</code></p>}
-     <p>来源版本 <code>{detail.snapshot.sha}</code></p>
-     <details><summary>查看此处代码及文件校验值</summary><pre>{source.excerpt}</pre><p>文件 SHA256：<code>{source.sha256}</code></p></details>
-    </section>)}
-    {detail.inputOrigin?.startsWith('https://')&&<p><a href={detail.inputOrigin} target="_blank" rel="noreferrer">源码中记录的输入或设计依据 ↗</a></p>}
+   {detail&&<><header className="ai-record-header"><p>{label(listing?.groups,detail.category)} · 一句话规则</p><h2>{detail.title}</h2></header>
+    <section className="ai-rule-explanation"><h3>业务说明</h3>{detail.details.map((line,index)=><p key={index}>{line}</p>)}</section>
+    {detail.example&&<section className="ai-rule-example"><h3>举个例子</h3><p>{detail.example}</p></section>}
+    <h3>规则源头</h3><p>这条业务描述归并了 {detail.sourceEntryCount} 项原始记录，对应 {detail.sourceCount} 处实现或配置位置；同一含义的参数、策略和检查不再分散列出。</p>
+    <div className="ai-rule-origins">{detail.originSummary.map(origin=><p key={origin.kind}><strong>{origin.label}（{origin.count} 项）：</strong>{origin.description}</p>)}</div>
+    {!!detail.inputOrigins.length&&<p>部分源码还记载了原始输入或设计依据：{detail.inputOrigins.map((url,index)=><a key={url} href={url} target="_blank" rel="noreferrer">依据 {index+1} ↗ </a>)}</p>}
+    <details className="ai-rule-evidence"><summary>查看来源文件、行号和版本（{detail.sourceCount} 处）</summary>
+     <p>以下链接固定在来源版本 <code>{detail.snapshot.sha}</code>，不是会随 main 更新的浮动页面。</p>
+     {detail.sources.map(renderSource)}
+    </details>
+    <details className="ai-rule-evidence"><summary>核对归并前的原始记录（{detail.sourceEntryCount} 项）</summary>
+     <p>这里保留原始摘录，便于核对差异，不把候选、样例和不同入口的定义改成统一生效结论。</p>
+     {detail.observations.map(observation=><section className="ai-rule-observation" key={observation.id}><h4>{observation.title}</h4>{observation.details.map((line,index)=><p key={index}>{line}</p>)}<small>原始记录 {observation.id} · {label(listing?.kinds,observation.kind)}</small></section>)}
+    </details>
+    <p className="ai-rule-reference">规则引用：{detail.id}{!!detail.tags?.length&&<> · 关联参数：{detail.tags.join('、')}</>}</p>
    </>}
   </article>
  </section>;

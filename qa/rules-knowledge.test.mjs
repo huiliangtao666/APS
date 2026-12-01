@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import express from 'express';
 import {ruleInventory} from '../server/rules-inventory.generated.mjs';
+import {buildBusinessRules} from '../server/rules-business.mjs';
 import {listRules,ruleDetails} from '../server/rules-knowledge.mjs';
 import {createCollaborationRouter} from '../server/collaboration-routes.mjs';
 
-test('inventory retains algorithms, parameter catalog, boundaries, original configurations and module-specific checks',()=>{
- const listing=listRules();assert.ok(listing.snapshot.ruleCount>2000);assert.equal(listing.items.length,60);
- assert.equal(ruleInventory.entries.length,listing.snapshot.ruleCount);
+test('business rules combine complete source observations without replacing them with parameter labels',()=>{
+ const listing=listRules();assert.ok(listing.snapshot.ruleCount>30&&listing.snapshot.ruleCount<181);assert.equal(listing.items.length,60);
+ assert.equal(ruleInventory.entries.length,listing.snapshot.sourceEntryCount);
  assert.equal(new Set(ruleInventory.entries.map(entry=>entry.id)).size,ruleInventory.entries.length);
  assert.equal(ruleInventory.snapshot.kindCounts.parameter,181);assert.equal(ruleInventory.snapshot.kindCounts.algorithm,8);
  assert.ok(listRules({q:'CP-SAT',kind:'algorithm'}).items.length);
@@ -17,8 +18,27 @@ test('inventory retains algorithms, parameter catalog, boundaries, original conf
  assert.ok(ruleInventory.entries.some(entry=>entry.kind==='boundary'&&entry.details.includes('代码中候选标记：候选定义')));
  assert.ok(ruleInventory.entries.some(entry=>entry.kind==='configuration'));
  assert.ok(listRules({q:'1000'}).items.length);assert.ok(listRules({q:'FEFO'}).items.length);
- assert.ok(listRules({q:'CP169'}).items.some(entry=>entry.kind==='parameter'));
- for(const group of listing.groups)assert.equal(group.count,ruleInventory.entries.filter(entry=>entry.category===group.id).length);
+ assert.ok(listRules({q:'CP169'}).items.every(entry=>entry.kind==='business'));
+ const business=buildBusinessRules(ruleInventory);
+ assert.equal(business.coverage.mappedSourceEntryCount,ruleInventory.entries.length);
+ assert.deepEqual(business.coverage.fallbacks,[],'every observation must have an intentional business association');
+ const observations=new Map(business.entries.flatMap(entry=>entry.observations.map(observation=>[observation.id,observation])));
+ assert.equal(observations.size,ruleInventory.entries.length);
+ for(const original of ruleInventory.entries){
+  const retained=observations.get(original.id);assert.equal(retained.title,original.title);assert.deepEqual(retained.details,original.details);assert.deepEqual(retained.sources,original.sources);
+  assert.equal(ruleDetails(original.id).title,original.title,'old source references remain readable');
+ }
+ for(const entry of business.entries){
+  assert.match(entry.title,/。$/);assert.doesNotMatch(entry.title,/^(CP\d|配置定义|参数定义|字段定义)/);assert.ok(entry.details.length>=2);
+  for(const paragraph of entry.details){assert.ok(paragraph.length>15);assert.match(paragraph,/。$/);}
+  assert.ok(entry.originSummary.length&&entry.sources.length);
+ }
+ for(const group of listing.groups)assert.equal(group.count,business.entries.filter(entry=>entry.category===group.id).length);
+ const labor=business.entries.find(entry=>entry.key==='labor-pool');assert.match(labor.example,/5人/);assert.ok(labor.sourceEntryCount>3);
+ const fefo=business.entries.find(entry=>entry.key==='fefo');assert.match(fefo.details.join(''),/质量、可用时间/);
+ assert.ok(listRules({q:'CP169'}).items.some(entry=>entry.title.includes('时间原点')));
+ assert.ok(listRules({q:'物理人员池'}).items.some(entry=>entry.id===labor.id));
+ assert.ok(listRules({q:ruleInventory.entries[0].id}).items.length,'original record IDs remain searchable');
 });
 
 test('each business entry points to an existing exact source snapshot and a real source line',()=>{
@@ -47,7 +67,7 @@ test('HTTP search, pagination and detail retrieval are local, read-only and do n
  const detail=await (await fetch(base+'/'+page.items[0].id)).json();assert.ok(detail.details.length);assert.ok(detail.sources[0].excerpt);
  assert.equal((await fetch(base+'?page=-1')).status,422);assert.equal((await fetch(base+'?q[]=x')).status,422);
  assert.equal((await fetch(base+'?category=unknown')).status,422);assert.equal((await fetch(base+'/R-00000000000000')).status,404);
- const allPages=[];for(let n=1;n<=Math.ceil(ruleInventory.entries.length/100);n++)allPages.push(...listRules({page:n,limit:100}).items.map(entry=>entry.id));
- assert.equal(new Set(allPages).size,ruleInventory.entries.length);
+ const allPages=[];for(let n=1;n<=Math.ceil(listRules().snapshot.ruleCount/20);n++)allPages.push(...listRules({page:n,limit:20}).items.map(entry=>entry.id));
+ assert.equal(new Set(allPages).size,listRules().snapshot.ruleCount);
  assert.throws(()=>ruleDetails('../auth/members.json'));
 });

@@ -1,8 +1,14 @@
 import {ruleInventory} from './rules-inventory.generated.mjs';
+import {buildBusinessRules} from './rules-business.mjs';
 
-const {entries,...metadata}=ruleInventory;
-const byId=new Map(entries.map(entry=>[entry.id,entry]));
-const searchable=new Map(entries.map(entry=>[entry.id,[entry.id,entry.title,entry.summary,...entry.details,...(entry.tags||[]),...entry.sources.map(source=>source.path+' '+source.symbol)].join(' ').toLocaleLowerCase()]));
+const business=buildBusinessRules(ruleInventory),entries=business.entries;
+const snapshot={...ruleInventory.snapshot,ruleCount:entries.length,sourceEntryCount:ruleInventory.entries.length,
+ method:'按业务含义归纳现有代码与配置，将相关参数、策略和检查合并说明；不同入口、版本及候选口径保留在说明与来源中。'};
+const metadata={snapshot,groups:business.groups,kinds:ruleInventory.kinds};
+const byId=new Map([...ruleInventory.entries,...entries].map(entry=>[entry.id,entry]));
+const searchable=new Map(entries.map(entry=>[entry.id,[entry.id,entry.title,...entry.details,entry.example||'',...(entry.tags||[]),
+ ...entry.observations.map(item=>[item.id,item.title,item.summary,...item.details].join(' ')),
+ ...entry.sources.map(source=>source.path+' '+source.symbol)].join(' ').toLocaleLowerCase()]));
 const fail=(message,status=422)=>{throw Object.assign(Error(message),{status,code:'RULES_KNOWLEDGE_INPUT'});};
 
 export function listRules({q='',category='',kind='',page=1,limit=60}={}){
@@ -11,13 +17,13 @@ export function listRules({q='',category='',kind='',page=1,limit=60}={}){
  const n=Number(page),size=Number(limit);
  if(!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(size)||size<1||size>100)fail('规则清单页码无效。');
  const words=q.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
- const filtered=entries.filter(entry=>(!category||entry.category===category)&&(!kind||entry.kind===kind)&&words.every(word=>searchable.get(entry.id).includes(word)));
+ const filtered=entries.filter(entry=>(!category||entry.category===category)&&(!kind||entry.sourceKinds.includes(kind))&&words.every(word=>searchable.get(entry.id).includes(word)));
  const pages=Math.max(1,Math.ceil(filtered.length/size)),current=Math.min(n,pages);
  return {snapshot:metadata.snapshot,groups:metadata.groups,kinds:metadata.kinds,total:filtered.length,page:current,pages,
-  items:filtered.slice((current-1)*size,current*size).map(({id,number,title,summary,category,kind,sources})=>({id,number,title,summary,category,kind,sourceCount:sources.length}))};
+  items:filtered.slice((current-1)*size,current*size).map(({id,number,title,summary,category,kind,sourceCount,sourceEntryCount})=>({id,number,title,summary,category,kind,sourceCount,sourceEntryCount}))};
 }
 export function ruleDetails(id){
- if(typeof id!=='string'||!/^R-[a-f\d]{14}$/.test(id))fail('规则编号无效。');
+ if(typeof id!=='string'||!/^([BR])-[a-f\d]{14}$/.test(id))fail('规则编号无效。');
  const entry=byId.get(id);if(!entry)fail('未找到此规则记录。',404);
  return {...entry,snapshot:metadata.snapshot};
 }
