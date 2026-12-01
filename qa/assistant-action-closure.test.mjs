@@ -161,3 +161,22 @@ test('minute trials carry grade order into actual shift backfill and preserve a 
  assert.equal(completed.reply.planTrial.comparison.after[0].scheduled,1);assert.deepEqual(f.orders,[['N2','N3','N1']]);
  assert.deepEqual(fs.readFileSync(f.stateFile),f.before);
 });
+
+test('open questions and follow-ups retain conversation context without requiring grade wording, demand numbers or a rule proposal',async t=>{
+ const f=await appFixture(t);
+ for(const [mode,text,summary] of [
+  ['consult','这份计划为什么安排得不均衡？','本次可以结合设备占用和交付窗口分析负荷分布。'],
+  ['rule','如果保持已排任务不动，哪种办法更稳妥？','可以先评估保留已排任务的补排方式及其适用范围。'],
+  ['plan','能否减少换型清洗？我还想对比不同办法。','可以比较同品相邻安排与原顺序的清洗影响，先核对可调整范围。']]){
+  const id=randomUUID(),response=await f.post({id,mode,text});assert.equal(response.status,202);const job=await response.json();
+  assert.match(f.calls.at(-1).prompt,/自由提问、继续追问/);
+  const envelope=JSON.parse(f.calls.at(-1).prompt.split('\n').at(-1));
+  const packet=JSON.parse(fs.readFileSync(path.join(f.dir,envelope.contextRef.path)));
+  assert.equal(packet.planRequest,undefined);
+  if(f.calls.length>1){assert.equal(packet.previous.length,f.calls.length-1);assert.ok(packet.previous[0].reference);}
+  await f.callback(job,{state:'answer',summary,findings:['依据当前冻结排程中的实际任务安排。']});
+  const answer=await f.wait(id);assert.equal(answer.reply.state,'answer');assert.equal(answer.reply.summary,summary);
+  assert.equal(answer.reply.planTrial,undefined);assert.equal(answer.reply.ruleChanges,undefined);
+ }
+ assert.equal(f.orders.length,0);assert.deepEqual(fs.readFileSync(f.stateFile),f.before);
+});

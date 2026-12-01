@@ -95,3 +95,5 @@
 .aps-ai-rule-examples { border-left: 3px solid #397e9c; padding: 3px 10px; background: #eef6fa; margin: 10px 0; }
 
 .aps-ai-plan-trial{margin-top:16px;padding:16px;background:#f1f8fb;border:1px solid #bed8e4;border-radius:8px}.aps-ai-plan-trial h4{margin:0 0 10px}.aps-ai-plan-trial table{width:100%;border-collapse:collapse;margin:12px 0}.aps-ai-plan-trial th,.aps-ai-plan-trial td{text-align:left;padding:8px;border-bottom:1px solid #cedce4}.aps-ai-plan-trial p{line-height:1.6}
+
+.aps-ai-rule-change details,.aps-ai-trial-details,.aps-ai-analysis-details{margin-top:12px}.aps-ai-rule-change summary,.aps-ai-trial-details summary,.aps-ai-analysis-details summary{cursor:pointer;color:#285e75}.aps-ai-plan-trial caption{text-align:left;color:#536a78;padding:0 0 8px}.aps-ai-plan-trial h3{margin:0 0 10px}

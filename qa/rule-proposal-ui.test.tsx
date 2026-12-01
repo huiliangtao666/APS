@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {RuleChangeProposal,type RuleChange} from '../src/RuleChangeProposal';
-import {RulePlanTrial} from '../src/RulePlanTrial';
+import {RulePlanTrial,trialBusinessSummary} from '../src/RulePlanTrial';
+import {AssistantReplyContent} from '../src/AssistantReplyContent';
 const change:RuleChange={action:'variant',ruleId:'B-existing',before:{id:'B-existing',number:25,title:'原规则仍按正式场景采用。',description:['正式生产按原有保护范围执行。'],scope:'正式生产'},
  title:'隔离试验可以采用不同的保护范围。',examples:['隔离试验调整保护范围时，正式计划仍采用原来的保护范围。'],description:['仅在隔离试验使用新范围，不能混入正式计划。'],scope:'隔离试验',rationale:'用户需要验证另一个场景。',impact:'正式计划保持原状。',
  acceptance:['确认两种场景各自适用，且原规则仍可追溯。'],conflictsWith:['B-existing'],conflictResolution:'正式生产沿用原规则，隔离试验采用新条目，二者分别保留。'};
 test('review shows existing rule, proposed variant, scenario, conflict handling and pending confirmation',()=>{
  const html=renderToStaticMarkup(<RuleChangeProposal changes={[change]}/>);
- for(const expected of ['关联原规则','原规则仍按正式场景采用','按不同场景新增','隔离试验','二者分别保留','验收办法','规则库尚未调整','举个例子','隔离试验调整保护范围时'])assert.ok(html.includes(expected),expected);
+ for(const expected of ['原规则' ,'原规则仍按正式场景采用','按不同场景新增','隔离试验','二者分别保留','验收办法','规则库尚未调整','举个例子','隔离试验调整保护范围时'])assert.ok(html.includes(expected),expected);
  assert.ok(!html.includes('已更新规则库'));
 });
 test('after save the receipt names the actual library rule and does not claim a solver or plan change',()=>{
@@ -19,6 +20,40 @@ test('after save the receipt names the actual library rule and does not claim a 
 test('actual grade trial presents before and after counts and an explicit adoption action',()=>{
  const before={grade:'甲级',total:10,scheduled:5,onTime:4,unplanned:5,late:1},after={...before,scheduled:7,onTime:6,unplanned:3};
  const html=renderToStaticMarkup(<RulePlanTrial onApply={()=>{}} trial={{status:'passed',summary:'原计划尚未更新。',comparison:{before:[before],after:[after],improvement:2},changedTasks:4,bottlenecks:[{reason:'成品检验资源不足',count:3}]}}/>);
- for(const text of ['实际试排结果','甲级','5 → 7','4 → 6','成品检验资源不足','采用试排结果，更新当前计划','规则库提案单独确认'])assert.ok(html.includes(text),text);
+ for(const text of ['排程结果','甲级','5 → 7','4 → 6','成品检验资源不足','采用试排结果，更新当前计划','确认采用后将更新当前计划'])assert.ok(html.includes(text),text);
  assert.ok(!html.includes('已记录采用试排结果'));
+});
+const visibleMarkup=(html:string)=>html.replace(/<details[\s\S]*?<\/details>/g,'');
+test('rule changes expose only the previous rule, proposed rule and impact until the user expands the details',()=>{
+ const html=renderToStaticMarkup(<RuleChangeProposal changes={[change]}/>),visible=visibleMarkup(html);
+ for(const line of [change.before!.title,change.title,change.impact])assert.ok(visible.includes(line),line);
+ for(const line of [change.description[0],change.examples![0],change.rationale,change.acceptance[0],change.conflictResolution]){
+  assert.ok(html.includes(line));assert.ok(!visible.includes(line),line+' must remain in the closed details');
+ }
+ assert.match(html,/<details><summary>查看详细说明、例子与验收办法/);assert.doesNotMatch(html,/<details open/);
+ const created=visibleMarkup(renderToStaticMarkup(<RuleChangeProposal changes={[{...change,action:'create',before:undefined,ruleId:undefined}]}/>));
+ assert.ok(created.includes('拟新增规则'));assert.ok(!created.includes('原规则：'));
+});
+test('scheduling results and adoption precede concise rule changes and the separate library action',()=>{
+ const row={grade:'甲级',total:10,scheduled:5,onTime:4,unplanned:5,late:1};
+ const html=renderToStaticMarkup(<AssistantReplyContent reply={{summary:'概括性的原始摘要。',findings:['本次候选尚未返回，不能预报变更数量。'],recommendations:[],ruleChanges:[change],
+  planTrial:{status:'passed',summary:'已计算。',comparison:{before:[row],after:[{...row,scheduled:7,onTime:6,unplanned:3}],improvement:2},bottlenecks:[{reason:'甲级：包装后成品检验 / EG407',count:3}]}}}
+  trialControls={{onApply:()=>{}}} ruleAction={<button>更新规则库</button>}/>);
+ const visible=visibleMarkup(html),table=visible.indexOf('<table>'),adopt=visible.indexOf('采用试排结果，更新当前计划'),rules=visible.indexOf('涉及的规则'),save=visible.indexOf('更新规则库');
+ assert.ok(table>=0&&table<adopt&&adopt<rules&&rules<save);
+ assert.ok(!visible.includes('本次候选尚未返回'));assert.ok(!visible.includes('概括性的原始摘要'));
+ assert.ok(visible.includes('甲级需求中，有3条在“包装后成品检验”环节未找到可用安排。'));assert.ok(!visible.includes('EG407'));
+});
+test('brief trial explanations compute totals and tradeoffs in complete business sentences',()=>{
+ const before=[{grade:'甲级',total:215,scheduled:180,onTime:152,unplanned:35,late:28},{grade:'乙级',total:192,scheduled:96,onTime:79,unplanned:96,late:17},{grade:'丙级',total:193,scheduled:124,onTime:117,unplanned:69,late:7}];
+ const after=[{grade:'甲级',total:215,scheduled:207,onTime:175,unplanned:8,late:32},{grade:'乙级',total:192,scheduled:151,onTime:140,unplanned:41,late:11},{grade:'丙级',total:193,scheduled:75,onTime:73,unplanned:118,late:2}];
+ const lines=trialBusinessSummary({status:'passed',summary:'',comparison:{before,after,improvement:27}});
+ assert.equal(lines[0],'本次试排完整安排了433条需求，比原计划增加33条，其中388条预计准时到货，45条预计迟交。');
+ assert.equal(lines[1],'甲级需求的排入数量增加27条，乙级需求的排入数量增加55条，丙级需求的排入数量减少49条。');
+ assert.ok(lines.every(line=>line.endsWith('。')));
+ assert.match(trialBusinessSummary({status:'not-improved',summary:'',comparison:{before,after:before,improvement:0}})[0],/与原计划相同/);
+});
+test('ordinary questions remain answers and do not ask the user to fill out a rule proposal',()=>{
+ const html=renderToStaticMarkup(<AssistantReplyContent reply={{summary:'可以继续比较减少换型清洗的办法。',findings:['当前冻结排程提供了可核对的设备占用。'],recommendations:[]}} trialControls={{onApply:()=>{}}}/>);
+ assert.ok(html.includes('可以继续比较减少换型清洗的办法。'));assert.ok(!html.includes('规则库尚未调整'));assert.ok(!html.includes('本轮尚未形成'));assert.ok(!html.includes('更新规则库'));
 });
