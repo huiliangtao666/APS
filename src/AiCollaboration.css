@@ -83,6 +83,14 @@
 .ai-ontology-frame iframe { display: block; width: 100%; height: clamp(26rem, 61dvh, 48rem); border: 0; }
 .ai-ontology-frame.is-expanded { position: fixed; z-index: 10000; inset: 0; display: flex; flex-direction: column; border: 0; border-radius: 0; background: #fff; }
 .ai-ontology-frame.is-expanded iframe { flex: 1; min-height: 0; }
+.ai-rules-columns { grid-template-columns: minmax(280px, 35%) minmax(0, 1fr); }
+.ai-rules-filters { display: grid; gap: 9px; margin: 15px 0 10px; }
+.ai-rules-filters label { display: grid; gap: 5px; font-size: 14px; }
+.ai-rules-filters input, .ai-rules-filters select { width: 100%; box-sizing: border-box; }
+.ai-rules-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; }
+.ai-rule-source { padding: 12px 0; border-bottom: 1px solid var(--ai-line); }
+.ai-rule-source p { margin: 6px 0; font-size: 13px; }
+.ai-rule-source pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--ai-panel); border-radius: 6px; max-width: 100%; }
 @media (max-width: 760px) {
   .ai-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(10rem, 35%) minmax(0, 1fr); }
   .ai-column-list { border-right: 0; border-bottom: 1px solid var(--ai-line); }

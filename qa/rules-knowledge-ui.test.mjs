@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import {listRules,ruleDetails} from '../server/rules-knowledge.mjs';
+
+const element=(type,props)=>({type,props:props||{}});
+const nodes=t=>Array.isArray(t)?t.flatMap(nodes):t&&typeof t==='object'?[t,...nodes(t.props?.children)]:[];
+const text=t=>Array.isArray(t)?t.map(text).join(''):t&&typeof t==='object'?text(t.props?.children):t==null?'':String(t);
+function harness(file,name,api){
+ const compiled=ts.transpileModule(fs.readFileSync(new URL('../src/'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+ const slots=[],effects=[],cleanups=[],timers=new Map();let cursor=0,dirty=true,tree,timerId=0;
+ const react={useState(value){const i=cursor++;if(!(i in slots))slots[i]=typeof value==='function'?value():value;return [slots[i],value=>{const next=typeof value==='function'?value(slots[i]):value;if(!Object.is(slots[i],next)){slots[i]=next;dirty=true;}}];},
+  useEffect(fn,deps){const i=cursor++,old=slots[i];if(!old||deps.some((v,n)=>!Object.is(v,old[n]))){slots[i]=deps;effects.push(()=>{cleanups[i]?.();cleanups[i]=fn();});}}};
+ const module={exports:{}};
+ const require=name=>name==='react'?react:name==='react/jsx-runtime'?{jsx:element,jsxs:element,Fragment:'fragment'}:new Proxy({}, {get:(_,key)=>String(key)});
+ vm.runInNewContext(compiled,{module,exports:module.exports,require,URLSearchParams,setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id)});
+ return {all:()=>nodes(tree),text:()=>text(tree),find(predicate){const result=nodes(tree).find(predicate);assert.ok(result,'missing expected element');return result;},async flush(){for(let n=0;n<45;n++){
+  if(dirty){cursor=0;dirty=false;tree=module.exports[name]({api,navigation:element('nav',{children:'知识分类'})});if(typeof tree?.type==='function'&&tree.type.name==='WorkspaceColumns')tree=tree.type(tree.props);}
+  for(const effect of effects.splice(0))effect();for(const [id,fn]of [...timers]){timers.delete(id);fn();}
+  await Promise.resolve();await Promise.resolve();
+ }assert.equal(dirty,false);},cleanup(){for(const cleanup of cleanups)cleanup?.();}};
+}
+test('knowledge tab enters the dedicated rules page without fetching a GitHub rules directory',async()=>{
+ const calls=[],h=harness('CollaborationPanels.tsx','ProjectKnowledge',async url=>{calls.push(url);return {items:[]};});
+ await h.flush();h.find(node=>node.type==='button'&&text(node)==='规则与约束').props.onClick();await h.flush();
+ assert.ok(h.all().some(node=>node.type==='RulesKnowledge'));assert.ok(!calls.some(url=>url.includes('section=rules')));h.cleanup();
+});
+test('rules list selects business details and sources, and filtering/searching stays read-only',async()=>{
+ const calls=[],api=async(url,body)=>{assert.equal(body,undefined);calls.push(url);const parsed=new URL(url,'http://fixture.test');
+  if(parsed.pathname==='/collaboration/rules')return listRules(Object.fromEntries(parsed.searchParams));
+  return ruleDetails(parsed.pathname.split('/').at(-1));};
+ const h=harness('RulesKnowledge.tsx','RulesKnowledge',api);await h.flush();
+ assert.match(h.text(),/业务说明/);assert.match(h.text(),/实现来源/);assert.match(h.text(),/原顺序贪心调度/);
+ const tab=h.find(node=>node.type==='button'&&text(node).includes('最早交期规则'));tab.props.onClick();await h.flush();
+ assert.match(h.text(),/先按最晚到货日排序/);assert.ok(h.all().some(node=>node.type==='a'&&node.props.href.includes('/blob/')));
+ h.find(node=>node.type==='input'&&node.props.type==='search').props.onChange({target:{value:'CP169'}});await h.flush();
+ assert.match(h.text(),/生产计算精度/);assert.ok(calls.some(url=>url.includes('q=CP169')));
+ h.find(node=>node.type==='input').props.onChange({target:{value:'不存在的规则关键字XYZ'}});await h.flush();
+ assert.match(h.text(),/未找到匹配规则/);assert.ok(!h.text().includes('正在读取规则说明'));h.cleanup();
+});

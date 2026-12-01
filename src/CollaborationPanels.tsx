@@ -3,6 +3,7 @@ import {CollaborationBuilder} from './CollaborationWorkflows';
 import {OntologyGraph} from './OntologyGraph';
 import type {QueryApi} from './QueryReportsTypes';
 import {appPath} from './app-path';
+import {RulesKnowledge} from './RulesKnowledge';
 
 export type AgentRole={id:string;name:string;summary:string};
 type SourceLink={label:string;url:string};
@@ -18,7 +19,7 @@ const records='/collaboration/business';
 const conversations='/workbooks/assistant/conversations';
 const displayTime=(value?:string)=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Singapore',hour12:false}):'';
 const entryDate=(item:Entry)=>item.updatedAt?displayTime(item.updatedAt):item.createdAt?.slice(0,10);
-const categories=[['requirements','需求设计'],['code','代码'],['ontology','知识图谱'],['scenarios','验证场景'],['issues','问题'],['development','开发任务']] as const;
+const categories=[['requirements','需求设计'],['rules','规则与约束'],['code','代码'],['ontology','知识图谱'],['scenarios','验证场景'],['issues','问题'],['development','开发任务']] as const;
 const progress:Record<string,string>={queued:'排队',submitting:'发送中',waiting:'等待处理',running:'处理中',calculating:'计算中',completed:'已完成',failed:'处理失败',cancelled:'已取消',interrupted:'已中断',unconfirmed:'回执待核实'};
 const requestText:Record<string,string>={consult:'排程咨询',plan:'调整计划','direct-plan':'直接试排','apply-plan':'确认调整计划',apply:'确认执行建议',rules:'优化规则'};
 
@@ -101,11 +102,13 @@ function EntryDetail({entry}:{entry:Entry}){
 
 export function ProjectKnowledge({api}:{api:QueryApi}){
  const [category,setCategory]=useState<(typeof categories)[number][0]>('requirements'),[selected,setSelected]=useState('');
- const recordsPage=useRecord<RecordPage>(api,records+'?section='+category);
+ const recordsPage=useRecord<RecordPage>(api,category==='rules'?undefined:records+'?section='+category);
  const items=recordsPage.data?.items||[];
  const entry=items.find(item=>item.id===selected)||items[0];
+ const navigation=<nav className="ai-filter" aria-label="知识分类">{categories.map(([id,label])=><button key={id} type="button" aria-current={category===id?'page':undefined} onClick={()=>{setCategory(id);setSelected('');}}>{label}</button>)}</nav>;
+ if(category==='rules')return <RulesKnowledge api={api} navigation={navigation}/>;
  return <WorkspaceColumns label="项目知识库" left={<>
-  <nav className="ai-filter" aria-label="知识分类">{categories.map(([id,label])=><button key={id} type="button" aria-current={category===id?'page':undefined} onClick={()=>{setCategory(id);setSelected('');}}>{label}</button>)}</nav>
+  {navigation}
   <Status {...recordsPage}/>
   <div className="ai-record-list">{items.map(item=><button type="button" key={item.id} aria-pressed={entry?.id===item.id} onClick={()=>setSelected(item.id)}>
    <strong>{item.sequence?`${item.sequence}. `:''}{item.title}</strong>
