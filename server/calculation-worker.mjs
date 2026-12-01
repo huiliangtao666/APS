@@ -35,9 +35,17 @@ try {
     });
     parentPort.postMessage({kind:'result',...outcome,plan:refine(outcome.plan)});
   }else{
+    if(workerData.gradePriorityBackfill){
+      const seed=calculateWorkbook(workbookData,selection,strategy);
+      parentPort.postMessage({kind:'checkpoint',plan:seed});
+      const plan=calculateWorkbook(workbookData,selection,'backfill',{basePlan:seed,capacityRefinement,
+        budgetMs:Math.max(0,deadline-Date.now()),priorityDemandIds:strategy});
+      parentPort.postMessage({kind:'result',plan});
+    }else{
     const rawStrategy=strategy==='mergeDelivery'?'delivery':refineCoverage&&strategy==='backfill'?'cleaning':strategy;
     const plan=workbookData?refine(calculateWorkbook(workbookData,selection,rawStrategy,{budgetMs:workerData.backfillBudgetMs})):calculate(executionData,revision,calculatedAt,conditions);
     parentPort.postMessage({kind:'result',plan});
+    }
   }
 } catch {
   // Never put raw stack/data or deployment credentials into persisted failures.

@@ -8,6 +8,7 @@ import {workbookDateLabel} from './workbook-assistant-contract.mjs';
 import {workbookDateTime} from '../src/lib/workbook-dates.ts';
 import {currentWorkbookRuns,workbookPlanId} from './workbook-read-metadata.mjs';
 import {gradePriority,gradeComparison} from './workbook-assistant-priority.mjs';
+import {optimizationBottlenecks} from './workbook-optimization-bottlenecks.mjs';
 
 const block=(summary,findings=[])=>({state:'blocked',summary,findings,recommendations:[]});
 const overlapsTargets=(task,targets)=>(task.demandIds||[task.orderId]).some(id=>targets.has(id));
@@ -51,11 +52,12 @@ function tasksByDemand(tasks){
 
 async function solve(ctx,data,base,order,priorityPolicy){
  if(ctx.workers.size>=2)return null;
- const capacityRefinement=!priorityPolicy&&Boolean(data.scenarioConditions)&&base.result.timeUnit==='minute';
+ const capacityRefinement=Boolean(data.scenarioConditions)&&base.result.timeUnit==='minute';
  const frozenSeconds=base.provenance?.executionBudget?.runSeconds;
  const budgetMs=capacityRefinement&&Number.isSafeInteger(frozenSeconds)&&frozenSeconds>0?frozenSeconds*1000:60000;
  const id=randomUUID();
  const worker=ctx.workerFactory({workbookData:computationInput(data),selection:base.selection,strategy:order,refineCoverage:!priorityPolicy,
+  ...(priorityPolicy&&base.result.timeUnit==='minute'?{gradePriorityBackfill:true}:{}),
   capacityRefinement,coverageBudgetMs:Math.max(0,budgetMs-18000)});
  ctx.workers.set(id,worker);
  let timer;
@@ -89,9 +91,9 @@ export async function executeAssistantPlan(ctx,job,reply,{previewOnly=false}={})
   return block('指定需求已经全部排入。', [...targets].map(id=>id+'预计 '+(workbookDateLabel(byId.get(id).arrivalDay,ref.dayZero)||'日期未记录')+' 到货'));
  const instructions=assistantExecutionPlan(job.targets,job.executionPlan?{...reply,executionPlan:job.executionPlan}:reply,base);
  if(!instructions)return block('确认方案的试排范围与冻结排程不一致，请重新分析。');
- let order=[...new Set([...instructions.priorityDemandIds,...instructions.keepDeliveryDemandIds,...byId.keys()])];
+ let order=[...new Set([...instructions.priorityDemandIds,...instructions.keepDeliveryDemandIds,...byId.keys()])],gradeById;
  if(policy){
-  try{order=gradePriority(input,plan,policy).order;}catch(error){return block(error.message);}
+  try{({order,gradeById}=gradePriority(input,plan,policy));}catch(error){return block(error.message);}
   if(order.length!==targets.size||order.some(id=>!targets.has(id)))return block('等级优先试排必须覆盖当前冻结计划的完整需求范围。');
  }
  const candidate=job.approvedCandidate||await solve(ctx,input,base,order,policy);
@@ -126,16 +128,25 @@ export async function executeAssistantPlan(ctx,job,reply,{previewOnly=false}={})
  const activeRun=currentWorkbookRuns(currentRuns.filter(r=>r.datasetId===base.datasetId&&r.version===base.version&&workbookPlanId(r)===sourceRunId))[0];
  if(activeRun?.id!==base.id)return block('此排程已更新，请打开当前结果后继续调整。');
  const comparison=policy&&gradeComparison(input,plan,candidate,policy);
- const blockers=new Map();
- for(const demand of candidate.demandResults.filter(r=>r.status!=='scheduled')){
-  const reason=String(demand.reason||'未完整排入');blockers.set(reason,(blockers.get(reason)||0)+1);
+ const bottlenecks=optimizationBottlenecks(input,candidate);
+ const focus=policy&&optimizationBottlenecks(input,{...candidate,demandResults:candidate.demandResults.filter(r=>gradeById.get(r.id)===policy.gradeOrder[0])});
+ const trialFindings=['本次按等级和同等级交期顺序尝试，不代表已经证明全局最优。'];
+ if(candidate.backfill?.stop==='base_preserved'){
+  const rejected=candidate.backfill.rejectedCheck;
+  trialFindings.push('保留式补排未产生可采用的新候选，已回退到原计划。'+(rejected?.status!=='pass'?'候选未通过独立校验。':'')+
+   (rejected?.protectedAssignmentsChanged?'候选改变了应保留的已排任务。':''));
  }
+ if(candidate.backfill?.stop==='budget')trialFindings.push('本轮补排已达到计算预算，未完成的尝试不能视为已证明不可排。');
  if(previewOnly)return {state:'preview',summary:comparison?.improvement<0?'试排降低了较高等级的覆盖，不建议采用。':'已按客户等级完成实际试排和独立校验。',
-  findings:['本次按等级和同等级交期顺序尝试，不代表已经证明全局最优。'],recommendations:[],candidate,
-  planTrial:{status:comparison?.improvement<0?'not-improved':'passed',summary:comparison?.improvement<0?
-   '已实际试排，但较高等级需求的覆盖下降，因此保留原计划，不提供采用操作。':'已试排并独立校验；原计划尚未更新。',comparison,
+  findings:trialFindings,recommendations:[],candidate,
+  planTrial:{status:comparison?.improvement>0?'passed':'not-improved',summary:comparison?.improvement<0?
+   '已实际试排，但较高等级需求的覆盖下降，因此保留原计划，不提供采用操作。':comparison?.improvement===0?
+   '本轮实际试排未找到等级覆盖更好的可采用候选，已保留原计划。':'已试排并独立校验；原计划尚未更新。',comparison,findings:trialFindings,
    changedTasks:optimizationMetrics(candidate,plan).changedTasks,
-   bottlenecks:[...blockers].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([reason,count])=>({reason,count}))}};
+   bottlenecks:[...(focus?focus.stages.map(s=>({reason:policy.gradeOrder[0]+'：'+s.operation+(s.group?' / '+s.group:''),count:s.count})):[]),
+    ...bottlenecks.stages.map(s=>({reason:s.operation+(s.group?' / '+s.group:''),count:s.count})),
+    ...bottlenecks.constraints.map(s=>({reason:s.label,count:s.count})),
+    ...(bottlenecks.deferred?[{reason:'计算预算内尚未完成补排检查，不能据此判定不可排',count:bottlenecks.deferred}]:[])].slice(0,5)}};
  if(comparison?.improvement<0)return block('候选降低了较高等级的需求覆盖，已保留原计划。');
  const id=randomUUID(),now=new Date().toISOString();
  const metrics=optimizationMetrics(candidate,plan),previous=optimizationMetrics(plan);

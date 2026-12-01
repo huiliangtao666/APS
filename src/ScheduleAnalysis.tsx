@@ -555,7 +555,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
       <div className="aps-ai-answer"><div className="aps-ai-turn-type">{modeLabels[turn.mode]}</div>
        {turn.reply&&<><h3>{turn.reply.summary}</h3><Notes title="依据" lines={turn.reply.findings}/><Notes title="处理建议" lines={turn.reply.recommendations}/></>}
        {turn.reply&&(turn.mode==='rule'||turn.mode==='apply')&&<RuleChangeProposal changes={turn.reply.ruleChanges} impacts={turn.reply.ruleImpacts}
-        receipt={turn.reply.ruleLibrary||turns.find(item=>item.proposalId===turn.id)?.reply?.ruleLibrary}/>}
+        receipt={turn.reply.ruleLibrary||turns.find(item=>item.proposalId===turn.id&&item.reply?.ruleLibrary)?.reply?.ruleLibrary}/>}
        {!!turn.reply?.affectedDemands?.length&&<details className="aps-ai-notes">
         <summary>查看受影响的其他已排需求（{turn.reply.affectedDemands.length} 笔）</summary>
         <ul>{turn.reply.affectedDemands.map(demand=><li key={demand.id}>{demand.id} · {

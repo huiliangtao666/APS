@@ -41,14 +41,14 @@ export function calculateWorkbook(data,selection,strategy,options) {
  }
  return calculateWorkbookCore(data,selection,strategy,undefined,mergeDemands);
 }
-function calculateWorkbookBackfill(data,selection,{budgetMs=105_000,basePlan,mergeDemands=false,retainedTrial}={}) {
+function calculateWorkbookBackfill(data,selection,{budgetMs=105_000,basePlan,mergeDemands=false,retainedTrial,priorityDemandIds}={}) {
  const deadline=Date.now()+budgetMs;
  const base=basePlan??calculateWorkbookCore(data,selection,'cleaning',undefined,mergeDemands);
  if(base.verification.status!=='pass')return base;
  const released=new Set(retainedTrial?.releaseDemandIds);
  const scheduled=base.demandResults.filter(r=>r.status==='scheduled'&&!released.has(r.id)),held=new Set(scheduled.map(r=>r.id));
  if(base.status!=='partial'&&!released.size)return {...base,backfill:{seedScheduled:held.size,added:0,onTime:0,late:0,examined:0,attempts:0,stop:'finished'}};
- const priority=new Map(retainedTrial?.priorityDemandIds?.map((id,i)=>[id,i]));
+ const priority=new Map((retainedTrial?.priorityDemandIds||priorityDemandIds)?.map((id,i)=>[id,i]));
  const remaining=base.demandResults.filter(r=>!held.has(r.id)).toSorted((a,b)=>
   (priority.get(a.id)??priority.size)-(priority.get(b.id)??priority.size)||
   a.latestArrivalDay-b.latestArrivalDay||a.quantity-b.quantity||a.id.localeCompare(b.id));
@@ -69,8 +69,10 @@ function calculateWorkbookBackfill(data,selection,{budgetMs=105_000,basePlan,mer
   ...(retainedTrial?{retained:retainedMinuteTrial(base,allIds,held),preferredMachines:retainedTrial.preferredMachines,deliveryTrial}:{}),
  };
  const replay=calculateWorkbookCore(data,selection,[...held,...remaining.map(r=>r.id)],recovery,mergeDemands);
- if(replay.verification.status!=='pass'||protectedAssignments(replay)!==protectedAssignments(base)) {
-  return {...base,backfill:{seedScheduled:held.size,added:0,onTime:0,late:0,examined:recovery.examined,stop:'base_preserved'}};
+ const protectedChanged=protectedAssignments(replay)!==protectedAssignments(base);
+ if(replay.verification.status!=='pass'||protectedChanged) {
+  return {...base,backfill:{seedScheduled:held.size,added:0,onTime:0,late:0,examined:recovery.examined,stop:'base_preserved',
+   rejectedCheck:{status:replay.verification.status,issues:replay.verification.issues.slice(0,5),protectedAssignmentsChanged:protectedChanged}}};
  }
  const added=replay.demandResults.filter(r=>r.status==='scheduled'&&!held.has(r.id));
  const late=added.filter(r=>r.lateDays>0).length;

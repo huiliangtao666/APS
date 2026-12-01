@@ -15,18 +15,20 @@ import {createWorkbookRouter} from '../server/workbook-router.mjs';
 import {calculateWorkbook} from '../server/workbook-plan.mjs';
 import {refreshDerived,hash} from '../server/workbook-model.mjs';
 import {dayFixture} from './urgent-day-fixture.mjs';
+import {urgentFixture} from './urgent-order-fixture.mjs';
 
 const question='需求计划中的客户等级代表排序优先级，甲级优先于乙级优先于丙级，请根据这条规则重排当前计划，并且分析对于现有规则集的影响。';
 const policy={kind:'customer-grade',gradeOrder:['甲级','乙级','丙级']};
-function fixture(){
- const input=dayFixture(),selection={startDay:1,endDay:2,currentDay:1};
+function fixture(minute=false){
+ const input=minute?urgentFixture():dayFixture(),selection={startDay:1,endDay:2,currentDay:1};
+ if(minute)input.tables['生产班次'][0]['结束分钟偏移']='2100';
  const template=input.tables['客户与交付'][0];
  input.tables['客户与交付']=policy.gradeOrder.map((grade,i)=>({...template,'客户编号':'C'+i,'客户等级':grade,'服务优先级':String(i+1)}));
  for(const row of input.tables['每日需求']){
   row['客户编号']=row['需求编号']==='N2'?'C0':row['需求编号']==='N3'?'C1':'C2';
   row['客户等级']=row['需求编号']==='N2'?'甲级':row['需求编号']==='N3'?'乙级':'丙级';
  }
- for(const resource of input.tables['设备与工装'].filter(r=>r['资源类别']==='设备'))resource['标准日产能千克']='6';
+ for(const resource of input.tables['设备与工装'].filter(r=>r['资源类别']==='设备'))resource['标准日产能千克']=minute?'12':'6';
  refreshDerived(input,1);
  return {input,selection,plan:calculateWorkbook(input,selection,'baseline')};
 }
@@ -50,13 +52,14 @@ test('older proposals retain their authored scenarios as examples and still requ
  assert.throws(()=>library.normalizeChanges([{...change(),examples:[]}],revision),/1至2/);
 });
 
-async function appFixture(t){
+
+async function appFixture(t,minute=false){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aps-action-closure-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const {input,selection,plan}=fixture(),db=path.join(dir,'workbooks'),runId=randomUUID();fs.mkdirSync(db);
+ const {input,selection,plan}=fixture(minute),db=path.join(dir,'workbooks'),runId=randomUUID();fs.mkdirSync(db);
  fs.writeFileSync(path.join(db,'input.json.gz'),gzipSync(JSON.stringify(input)));
  fs.writeFileSync(path.join(db,'state.json'),JSON.stringify({datasets:[{id:input.id,versions:[{id:input.id,version:input.version,ref:'input.json.gz'}]}],previews:[],records:[],
   runs:[{id:runId,datasetId:input.id,version:input.version,inputRef:'input.json.gz',inputHash:hash(input),resultHash:hash(plan),status:plan.status,selection,result:plan}]}));
- const stateFile=path.join(db,'state.json'),before=fs.readFileSync(stateFile),calls=[],orders=[],secrets=new Map();
+ const stateFile=path.join(db,'state.json'),before=fs.readFileSync(stateFile),calls=[],orders=[],workerOptions=[],secrets=new Map();
  let prior;
  const assistant=createWorkbookAssistant({dataDir:dir,workspaceRoot:dir,env:{PRAETOR_API_URL:'https://example.test',PRAETOR_WORKSPACE_ID:'APS-Test2',
   APS_DIALOG_WORKSPACE_ID:'APS-Test2',APS_DIALOG_RETURN_WORKSPACE_ID:'APS-Test2',APS_DIALOG_API_KEY:'test-worker'},
@@ -68,7 +71,7 @@ async function appFixture(t){
   },runPlan:executeAssistantPlan});
  const app=express();app.post(assistantCallbackPath,express.raw({type:'application/json'}),assistant.callback);app.use(express.json());
  app.use('/workbooks',createWorkbookRouter({dataDir:dir,workbookAssistant:assistant,permission:()=> (_req,_res,next)=>next(),actorKey:req=>req.apsAssistant?.actor||'admin',requestId:()=>randomUUID(),
-  workerFactory:workerData=>{orders.push(workerData.strategy);return new Worker(new URL('../server/calculation-worker.mjs',import.meta.url),{workerData});}}));
+  workerFactory:workerData=>{orders.push(workerData.strategy);workerOptions.push(workerData);return new Worker(new URL('../server/calculation-worker.mjs',import.meta.url),{workerData});}}));
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
  t.after(()=>{server.closeAllConnections();return new Promise(resolve=>server.close(resolve));});
  const origin='http://127.0.0.1:'+server.address().port;
@@ -86,7 +89,7 @@ async function appFixture(t){
   assert.fail('real solver did not finish');
  };
  const select=async id=>{selectedIdentity=(await (await fetch(origin+'/workbooks/equipment/context?request='+encodeURIComponent(JSON.stringify({datasetId:input.id,version:input.version,runId:id})))).json()).identity;};
- return {dir,db,input,runId,identity,stateFile,before,calls,orders,post,history,callback,wait,select,setPrior:value=>{prior=value;},assistant};
+ return {dir,db,input,runId,identity,stateFile,before,calls,orders,workerOptions,post,history,callback,wait,select,setPrior:value=>{prior=value;},assistant};
 }
 
 test('mixed rule request runs the real solver, reports partial grade coverage, and separately confirms knowledge and the exact candidate',async t=>{
@@ -148,4 +151,13 @@ test('adopting the candidate first still permits confirmation of that same rule 
  const state=JSON.parse(fs.readFileSync(f.stateFile));state.runs.push({...state.runs.at(-1),id:randomUUID(),assistantJobId:undefined,assistantParentRunId:undefined});
  fs.writeFileSync(f.stateFile,JSON.stringify(state));await f.select(state.runs.at(-1).id);
  assert.equal((await f.post({id:randomUUID(),mode:'apply',proposalId:id})).status,409);
+});
+
+test('minute trials carry grade order into actual shift backfill and preserve a fully covered plan when coverage cannot improve',async t=>{
+ const f=await appFixture(t,true),id=randomUUID(),job=await (await f.post({id,mode:'rule',text:question})).json();
+ await f.callback(job,{state:'proposal',summary:'按等级实际试排分钟计划。',ruleChanges:[change()]});
+ const completed=await f.wait(id);assert.equal(completed.reply.planTrial.status,'not-improved',JSON.stringify(completed));
+ assert.equal(f.workerOptions[0].gradePriorityBackfill,true);
+ assert.equal(completed.reply.planTrial.comparison.after[0].scheduled,1);assert.deepEqual(f.orders,[['N2','N3','N1']]);
+ assert.deepEqual(fs.readFileSync(f.stateFile),f.before);
 });
