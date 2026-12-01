@@ -9,8 +9,8 @@ const text=(value,label,max=1500)=>{
  if(typeof value!=='string'||!value.trim()||value.length>max)fail(422,'RULE_CHANGE_INPUT',label+'须为完整且长度合适的说明。');
  return value.trim();
 };
-const paragraphs=(value,label)=>{
- if(!Array.isArray(value)||!value.length||value.length>6)fail(422,'RULE_CHANGE_INPUT',label+'须提供1至6条完整说明。');
+const paragraphs=(value,label,max=6)=>{
+ if(!Array.isArray(value)||!value.length||value.length>max)fail(422,'RULE_CHANGE_INPUT',label+'须提供1至'+max+'条完整说明。');
  return value.map(v=>text(v,label));
 };
 const brief=entry=>({id:entry.id,number:entry.number,title:entry.title,description:entry.details,examples:entry.examples||[entry.example].filter(Boolean),scope:entry.scope||'按现有业务说明的适用范围',revision:entry.revision});
@@ -58,8 +58,11 @@ export function createRulesLibrary({dataDir}={}){
     fail(422,'RULE_CHANGE_CONFLICT_INPUT','冲突说明须引用现有规则，且不能重复。');
    const related=change.action==='variant'?[...new Set([existing.id,...conflictsWith])]:conflictsWith;
    const conflictResolution=related.length?text(change.conflictResolution,'冲突处理与场景划分'):'';
-   const examples=paragraphs(change.examples,'业务例子');
-   if(examples.length>2)fail(422,'RULE_CHANGE_INPUT','每条规则请提供1至2个完整业务例子。');
+   // Replies dispatched before examples became mandatory already contain
+   // authored acceptance scenarios. Reuse those scenarios as illustrations;
+   // never discard a complete proposal merely because the app was upgraded.
+   const examples=paragraphs(change.examples===undefined&&Array.isArray(change.acceptance)?
+    change.acceptance.slice(0,2).map(s=>'示意场景：'+s):change.examples,'业务例子',2);
    return {action:change.action,...(existing?{ruleId:existing.id,before:brief(existing)}:{}),category,
     title:text(change.title,'一句话规则',220),description:paragraphs(change.description,'业务说明'),examples,scope:text(change.scope,'适用场景'),
     rationale:text(change.rationale,'修正或新增的原因'),impact:text(change.impact,'预期影响'),acceptance:paragraphs(change.acceptance,'验收办法'),

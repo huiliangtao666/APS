@@ -7,6 +7,7 @@ import {workbookQueryBoundContext} from './workbook-query-report-context.mjs';
 import {workbookDateLabel} from './workbook-assistant-contract.mjs';
 import {workbookDateTime} from '../src/lib/workbook-dates.ts';
 import {currentWorkbookRuns,workbookPlanId} from './workbook-read-metadata.mjs';
+import {gradePriority,gradeComparison} from './workbook-assistant-priority.mjs';
 
 const block=(summary,findings=[])=>({state:'blocked',summary,findings,recommendations:[]});
 const overlapsTargets=(task,targets)=>(task.demandIds||[task.orderId]).some(id=>targets.has(id));
@@ -36,7 +37,7 @@ export function assistantExecutionPlan(targets,reply,run){
  if(!Array.isArray(priorityDemandIds)||priorityDemandIds.length!==targetSet.size||new Set(priorityDemandIds).size!==targetSet.size||
     !priorityDemandIds.every(id=>targetSet.has(id))||!Array.isArray(keepDeliveryDemandIds)||keepDeliveryDemandIds.length>existing.size||
     new Set(keepDeliveryDemandIds).size!==keepDeliveryDemandIds.length||!keepDeliveryDemandIds.every(id=>existing.has(id)))return null;
- return {priorityDemandIds,keepDeliveryDemandIds};
+ return {priorityDemandIds,keepDeliveryDemandIds,...(requested.priorityPolicy?{priorityPolicy:requested.priorityPolicy}:{})};
 }
 
 function tasksByDemand(tasks){
@@ -48,13 +49,13 @@ function tasksByDemand(tasks){
  return byDemand;
 }
 
-async function solve(ctx,data,base,order){
+async function solve(ctx,data,base,order,priorityPolicy){
  if(ctx.workers.size>=2)return null;
- const capacityRefinement=Boolean(data.scenarioConditions)&&base.result.timeUnit==='minute';
+ const capacityRefinement=!priorityPolicy&&Boolean(data.scenarioConditions)&&base.result.timeUnit==='minute';
  const frozenSeconds=base.provenance?.executionBudget?.runSeconds;
  const budgetMs=capacityRefinement&&Number.isSafeInteger(frozenSeconds)&&frozenSeconds>0?frozenSeconds*1000:60000;
  const id=randomUUID();
- const worker=ctx.workerFactory({workbookData:computationInput(data),selection:base.selection,strategy:order,refineCoverage:true,
+ const worker=ctx.workerFactory({workbookData:computationInput(data),selection:base.selection,strategy:order,refineCoverage:!priorityPolicy,
   capacityRefinement,coverageBudgetMs:Math.max(0,budgetMs-18000)});
  ctx.workers.set(id,worker);
  let timer;
@@ -76,19 +77,24 @@ async function solve(ctx,data,base,order){
  }
 }
 
-export async function executeAssistantPlan(ctx,job,reply){
+export async function executeAssistantPlan(ctx,job,reply,{previewOnly=false}={}){
  const ref=job.identity,current=()=>workbookQueryBoundContext(ctx,ref,job.businessActor);
  const {run:base,input}=current(),plan=base.result;
  const protection=assistantPlanProtection(ctx,base,input);
  if(protection)return block(protection);
  const targets=new Set(job.targets),byId=new Map(plan.demandResults.map(r=>[r.id,r]));
  if(!targets.size||[...targets].some(id=>!byId.has(id)))return block('未找到指定的需求。');
- if([...targets].every(id=>byId.get(id).status==='scheduled'))
+ const policy=job.executionPlan?.priorityPolicy||reply.executionPlan?.priorityPolicy;
+ if(!policy&&[...targets].every(id=>byId.get(id).status==='scheduled'))
   return block('指定需求已经全部排入。', [...targets].map(id=>id+'预计 '+(workbookDateLabel(byId.get(id).arrivalDay,ref.dayZero)||'日期未记录')+' 到货'));
  const instructions=assistantExecutionPlan(job.targets,job.executionPlan?{...reply,executionPlan:job.executionPlan}:reply,base);
  if(!instructions)return block('确认方案的试排范围与冻结排程不一致，请重新分析。');
- const order=[...new Set([...instructions.priorityDemandIds,...instructions.keepDeliveryDemandIds,...byId.keys()])];
- const candidate=await solve(ctx,input,base,order);
+ let order=[...new Set([...instructions.priorityDemandIds,...instructions.keepDeliveryDemandIds,...byId.keys()])];
+ if(policy){
+  try{order=gradePriority(input,plan,policy).order;}catch(error){return block(error.message);}
+  if(order.length!==targets.size||order.some(id=>!targets.has(id)))return block('等级优先试排必须覆盖当前冻结计划的完整需求范围。');
+ }
+ const candidate=job.approvedCandidate||await solve(ctx,input,base,order,policy);
  if(!candidate)return block('本次未取得可用候选方案，可稍后重试。',reply.findings);
  const lateLimit=base.selection.maxLateDays;
  if(Number.isInteger(lateLimit)&&candidate.demandResults.some(demand=>demand.status==='scheduled'&&demand.lateDays>lateLimit))
@@ -97,7 +103,7 @@ export async function executeAssistantPlan(ctx,job,reply){
  if(coverage.length||checked.status!=='pass'||checked.notChecked?.length)return block('候选方案未通过独立校验，原计划仍可使用。');
  const results=new Map(candidate.demandResults.map(r=>[r.id,r]));
  const missing=[...targets].filter(id=>results.get(id)?.status!=='scheduled');
- if(missing.length)return block('优先重排后仍有指定需求未能完整安排。',[
+ if(!policy&&missing.length)return block('优先重排后仍有指定需求未能完整安排。',[
   ...missing.map(id=>id+' 仍未排齐'),...reply.findings,
  ]);
  const changedDeliveries=instructions.keepDeliveryDemandIds.filter(id=>{
@@ -105,7 +111,7 @@ export async function executeAssistantPlan(ctx,job,reply){
   return after?.status!=='scheduled'||(after.arrivalMinute??after.arrivalDay)>(before.arrivalMinute??before.arrivalDay);
  });
  if(changedDeliveries.length)return block('本次试排未能满足确认方案的交期保护。',changedDeliveries.map(id=>id+' 的原预计到货无法保留'));
- const protectedDemands=new Set(plan.demandResults.filter(r=>!targets.has(r.id)&&r.status==='scheduled').map(r=>r.id));
+ const protectedDemands=new Set(plan.demandResults.filter(r=>(policy||!targets.has(r.id))&&r.status==='scheduled').map(r=>r.id));
  const retained=p=>optimizationSignature({
   tasks:p.tasks.filter(t=>overlapsTargets(t,protectedDemands)||!(t.demandIds||[t.orderId]).some(id=>byId.has(id))),
   demandResults:p.demandResults.filter(d=>protectedDemands.has(d.id)),
@@ -119,11 +125,22 @@ export async function executeAssistantPlan(ctx,job,reply){
  const sourceRunId=workbookPlanId(base);
  const activeRun=currentWorkbookRuns(currentRuns.filter(r=>r.datasetId===base.datasetId&&r.version===base.version&&workbookPlanId(r)===sourceRunId))[0];
  if(activeRun?.id!==base.id)return block('此排程已更新，请打开当前结果后继续调整。');
+ const comparison=policy&&gradeComparison(input,plan,candidate,policy);
+ const blockers=new Map();
+ for(const demand of candidate.demandResults.filter(r=>r.status!=='scheduled')){
+  const reason=String(demand.reason||'未完整排入');blockers.set(reason,(blockers.get(reason)||0)+1);
+ }
+ if(previewOnly)return {state:'preview',summary:comparison?.improvement<0?'试排降低了较高等级的覆盖，不建议采用。':'已按客户等级完成实际试排和独立校验。',
+  findings:['本次按等级和同等级交期顺序尝试，不代表已经证明全局最优。'],recommendations:[],candidate,
+  planTrial:{status:comparison?.improvement<0?'not-improved':'passed',summary:'已试排并独立校验；原计划尚未更新。',comparison,
+   changedTasks:optimizationMetrics(candidate,plan).changedTasks,
+   bottlenecks:[...blockers].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([reason,count])=>({reason,count}))}};
+ if(comparison?.improvement<0)return block('候选降低了较高等级的需求覆盖，已保留原计划。');
  const id=randomUUID(),now=new Date().toISOString();
  const metrics=optimizationMetrics(candidate,plan),previous=optimizationMetrics(plan);
  candidate.verification=checked;
  candidate.solver={requested:'basic',actual:'basic',version:base.result.timeUnit==='minute'?'workbook-minute-v2':'workbook-day-v1',
-  optimizationAlgorithm:{id:'assistant-priority',name:'指定需求优先'},independentCheck:checked,finishedAt:now};
+  optimizationAlgorithm:{id:'assistant-priority',name:policy?'客户等级优先':'指定需求优先'},independentCheck:checked,finishedAt:now};
  const saved={id,status:candidate.status,datasetId:base.datasetId,version:base.version,inputHash:base.inputHash,inputRef:base.inputRef,
   selection:base.selection,provenance:base.provenance,solver:candidate.solver,result:candidate,resultHash:hash(candidate),createdAt:now,finishedAt:now,
   assistantJobId:job.id,assistantParentRunId:base.id,
@@ -144,11 +161,11 @@ export async function executeAssistantPlan(ctx,job,reply){
    affectedDemands.push({id,beforeArrival,afterArrival,status:after.status,arrivalChanged,assignmentsChanged});
  }
  const impact=(label,ids)=>label+' '+ids.length+' 笔'+(ids.length?'（'+ids.slice(0,6).join('、')+(ids.length>6?' 等':'')+'）':'');
- const outcome={state:'updated',summary:'指定需求已排入，当前版本的排程结果已更新。',
-  findings:[...(input.scenarioConditions?['试排沿用了原方案冻结的产能模拟条件。']:[]),...[...targets].map(id=>{
+ const outcome={state:'updated',summary:policy?'已采用客户等级优先的试排结果，未排需求及原因保留。':'指定需求已排入，当前版本的排程结果已更新。',
+  findings:[...(input.scenarioConditions?['试排沿用了原方案冻结的产能模拟条件。']:[]),...(policy?comparison.after.map((r,i)=>r.grade+'已排 '+comparison.before[i].scheduled+' → '+r.scheduled+' 笔，准时 '+comparison.before[i].onTime+' → '+r.onTime+' 笔'):[...targets].map(id=>{
    const r=results.get(id),arrival=workbookDateLabel(r.arrivalDay,ref.dayZero);
    return id+(arrival?' 预计 '+arrival+' 到货':' 的到货日期未记录')+(r.lateDays>0?'，预计迟交 '+r.lateDays+' 天':'');
-  }), '已排 '+previous.scheduled+' → '+metrics.scheduled+' 笔，预计迟交 '+previous.late+' → '+metrics.late+' 笔',
+  })), '已排 '+previous.scheduled+' → '+metrics.scheduled+' 笔，预计迟交 '+previous.late+' → '+metrics.late+' 笔',
    '工序变动 '+metrics.changedTasks+' 项',impact('原已排需求改为未排',displaced),impact('原已排需求预计到货变更',deliveryChanged)],
   recommendations:[],runId:id,...(saved.assistantAppliedAt?{applied:true}:{}),changedTasks:metrics.changedTasks,affectedDemands};
  const counts=({scheduled,late})=>({scheduled,late});

@@ -15,6 +15,7 @@ import {approvesPreviousPlan,requestsImmediatePlan} from '../src/lib/assistant-p
 import {currentWorkbookRuns,workbookPlanId} from './workbook-read-metadata.mjs';
 import {workspaceRoles} from './collaboration-business-content.mjs';
 import {createRulesLibrary} from './rules-library.mjs';
+import {requestedGradePolicy,gradePriority} from './workbook-assistant-priority.mjs';
 
 export const assistantCallbackPath='/praetor/agent-result';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -28,6 +29,7 @@ const key=(...items)=>createHash('sha256').update(JSON.stringify(items)).digest(
 const time=()=>new Date().toISOString();
 const effects={consult:['answer','blocked'],plan:['answer','replan','blocked'],'apply-plan':['replan','blocked'],'direct-plan':['replan','blocked'],rule:['proposal','answer','blocked'],apply:['applied','blocked']};
 const demandTokens=text=>new Set(text.toUpperCase().match(/[A-Z0-9][A-Z0-9_-]*/g));
+const legacySchemaReply=job=>job?.mode==='rule'&&job.status==='completed'&&job.code==='RULE_CHANGE_INPUT'&&!job.responseContractRevision;
 
 function runStatistics(event={},sentAt,receivedAt){
  const timestamp=value=>typeof value==='string'?Date.parse(value):NaN;
@@ -131,10 +133,10 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   try{return JSON.parse(fs.readFileSync(file(id),'utf8'));}
   catch(error){if(error.code!=='ENOENT')throw error;}
  }
- const visible=({id,workspaceId,mode,status,createdAt,updatedAt,text,identity,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove,targets,imageFiles,dispatchInfo,callbackInfo,resultRecovery,replyStats,localExecution})=>
+ const visible=({id,workspaceId,mode,status,createdAt,updatedAt,text,identity,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove,targets,imageFiles,dispatchInfo,callbackInfo,resultRecovery,replyStats,localExecution,executionPhase})=>
   ({id,workspaceId:workspaceId||legacyWorkspace,mode,status,createdAt,updatedAt,text,sourceRunId:identity.runId,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove:mode==='plan'?allowMove:undefined,
    targets:mode==='plan'||mode==='direct-plan'?targets:undefined,imageFiles,dispatchInfo,callbackInfo,recoveredAt:resultRecovery?.at,
-   localExecution,replyStats:replyStats??(reply?runStatistics({completedAt:resultRecovery?.completedAt},createdAt,callbackInfo?.at):undefined)});
+   localExecution,executionPhase,replyStats:replyStats??(reply?runStatistics({completedAt:resultRecovery?.completedAt},createdAt,callbackInfo?.at):undefined)});
  function save(job){
   job.updatedAt=time();
   const tmp=file(job.id)+'.'+randomUUID()+'.tmp';
@@ -240,21 +242,32 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    scheduledDemandIds:v.run.result.demandResults.filter(r=>r.status==='scheduled').map(r=>r.id)}}:{})};}
  const runUrl=worker=>worker.url+'/api/open/workspaces/'+encodeURIComponent(worker.workspace)+'/runs';
  const callbackKey=job=>job?.workspaceId?createHmac('sha256',signatureSecret).update('aps-assistant:'+job.workspaceId+':'+job.id).digest('hex'):signatureSecret;
+ function rulesContextMatches(proposal,identity){
+  if(proposal.identity.fingerprint===identity.fingerprint)return true;
+  if(proposal.mode!=='rule'||!proposal.reply?.planTrial||!['datasetId','version','inputHash','fileHash','parameterHash','mappingHash','scope'].every(field=>proposal.identity[field]===identity[field]))return false;
+  const run=workbook.readRun(identity.runId),adoption=run?.assistantJobId&&read(run.assistantJobId);
+  return run?.assistantParentRunId===proposal.identity.runId&&adoption?.proposalId===proposal.id&&adoption.actor===proposal.actor&&
+   jobWorkspace(adoption)===jobWorkspace(proposal)&&adoption.reply?.runId===identity.runId&&adoption.reply?.applied===true;
+ }
  function acceptResult(job,result){
   if(job.mode==='rule'){
    try{
     const ruleImpacts=rulesLibrary.normalizeImpacts(result.ruleImpacts);
-    if(result.state==='proposal')return save({...job,status:'completed',code:undefined,reply:{...result,
-     ruleChanges:rulesLibrary.normalizeChanges(result.ruleChanges,job.rulesRevision),rulesRevision:job.rulesRevision,ruleImpacts}});
+    if(result.state==='proposal'){
+     const reply={...result,ruleChanges:rulesLibrary.normalizeChanges(result.ruleChanges,job.rulesRevision),rulesRevision:job.rulesRevision,ruleImpacts};
+     const policy=job.planRequest?.priorityPolicy||requestedGradePolicy(job.text);
+     if(policy)return startRulePreview(job,reply,policy);
+     return save({...job,status:'completed',code:undefined,reply});
+    }
     return save({...job,status:'completed',code:undefined,reply:{...result,ruleImpacts}});
    }catch(error){return save({...job,status:'completed',code:error.code,reply:{state:'blocked',summary:error.message,
-    findings:result.findings,recommendations:['请继续完善涉及的规则、修改前后内容、适用场景和验收方法；确认前不会调整规则库。']}});}
+    findings:result.findings,recommendations:['本次提案未通过检查，未修改规则库。请让助手重新生成完整提案；无需您填写内部字段。']}});}
   }
   if(job.mode==='apply'&&result.state==='applied'){
    try{
     const proposal=read(job.proposalId),member=store?.member(job.actor);
     if(!proposal||proposal.mode!=='rule'||proposal.status!=='completed'||proposal.reply?.state!=='proposal'||proposal.actor!==job.actor||
-     jobWorkspace(proposal)!==jobWorkspace(job)||proposal.identity.fingerprint!==job.identity.fingerprint||job.approvalId!==job.id||!job.confirmedAt||
+     jobWorkspace(proposal)!==jobWorkspace(job)||!rulesContextMatches(proposal,job.identity)||job.approvalId!==job.id||!job.confirmedAt||
      job.approvedRole!=='admin'||store&&(member?.status!=='active'||member.role!=='admin'))throw problem(403,'RULE_APPROVAL_REQUIRED','规则确认身份或提案已失效，未修改规则库。');
     const ruleLibrary=rulesLibrary.applyChanges(proposal.reply,{id:job.id,proposalId:proposal.id,actor:job.actor,role:job.approvedRole,
      name:job.approvedName,confirmedAt:job.confirmedAt,workspaceId:jobWorkspace(job)});
@@ -276,6 +289,31 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   if(!['apply-plan','direct-plan'].includes(job.mode)||result.state!=='replan')return save({...job,status:'completed',code:undefined,reply:result});
   return startExecution(job,result);
  }
+ function startRulePreview(job,reply,priorityPolicy){
+  try{
+   if((job.previewAttempts||0)>=2)throw Error('试排被中断，已保留规则提案和原计划，请重新提交本次试排。');
+   const member=store?.member(job.actor);
+   if(job.canPreview===false||store&&(member?.status!=='active'||!rights(member,'plan')))throw Error('当前账号无排程维护权限，规则提案已保留，未进行试排。');
+   const base=workbook.readRun(job.identity.runId);
+   const {input}=workbookQueryBoundContext(workbook,job.identity,job.businessActor);
+   const targets=gradePriority(input,base.result,priorityPolicy).order;
+   const executionPlan={priorityDemandIds:targets,keepDeliveryDemandIds:[],priorityPolicy};
+   const preview=save({...job,status:'calculating',code:undefined,executionPhase:'preview',targets,previewAllowMove:true,previewAttempts:(job.previewAttempts||0)+1,
+    reply:{...reply,executionPlan},executionStartedAt:time(),planRequest:{priorityPolicy}});
+   setImmediate(()=>{
+    void Promise.resolve().then(()=>runPlan(workbook,{...preview,allowMove:true,executionPlan},preview.reply,{previewOnly:true})).then(outcome=>{
+     const fresh=read(job.id);if(fresh?.status!=='calculating'||fresh.executionPhase!=='preview')return;
+     const planTrial=outcome.planTrial||{status:'blocked',summary:outcome.summary,findings:outcome.findings};
+     save({...fresh,status:'completed',executionPhase:undefined,previewCandidate:outcome.candidate,
+      reply:{...fresh.reply,planTrial},replyStats:{...fresh.replyStats,executionMs:Math.max(0,Date.now()-Date.parse(fresh.executionStartedAt))}});
+    }).catch(()=>{
+     const fresh=read(job.id);if(fresh?.status==='calculating')save({...fresh,status:'completed',executionPhase:undefined,
+      reply:{...fresh.reply,planTrial:{status:'blocked',summary:'实际试排未完成，原计划和规则库均未修改。'}}});
+    });
+   });
+   return preview;
+  }catch(error){return save({...job,status:'completed',code:undefined,reply:{...reply,planTrial:{status:'blocked',summary:error.message}}});}
+ }
  function finishExecution(job,outcome,at=time()){
   const executionMs=Math.max(0,Date.parse(at)-Date.parse(job.executionStartedAt||at));
   return save({...job,status:'completed',code:undefined,reply:{...outcome,findings:[
@@ -284,9 +322,10 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
  }
  function startExecution(job,result){
   const proposal=read(job.proposalId),member=store?.member(job.actor);
-  const matchesProposal=proposal?.mode==='plan'&&proposal.status==='completed'&&
-   proposal.reply?.state==='replan'&&proposal.actor===job.actor&&jobWorkspace(proposal)===jobWorkspace(job)&&proposal.identity.fingerprint===job.identity.fingerprint&&
-   proposal.allowMove===job.allowMove&&JSON.stringify(job.targets)===JSON.stringify(proposal.targets);
+  const compound=proposal?.mode==='rule'&&proposal.reply?.planTrial?.status==='passed';
+  const matchesProposal=(compound||proposal?.mode==='plan')&&proposal.status==='completed'&&
+   (compound||proposal.reply?.state==='replan')&&proposal.actor===job.actor&&jobWorkspace(proposal)===jobWorkspace(job)&&proposal.identity.fingerprint===job.identity.fingerprint&&
+   (compound?proposal.previewAllowMove:proposal.allowMove)===job.allowMove&&JSON.stringify(job.targets)===JSON.stringify(proposal.targets);
   const matchesApproval=job.mode==='direct-plan'?
    (job.proposalId?approvesPreviousPlan(job.text)&&matchesProposal:requestsImmediatePlan(job.text)):matchesProposal;
   if(job.approvalId!==job.id||!job.confirmedAt||!matchesApproval||!job.targets?.length||
@@ -302,7 +341,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   const calculating=save({...job,status:'calculating',code:undefined,reply:approved,executionPlan,
    executionStartedAt:time(),executionAttempts:(job.executionAttempts||0)+1});
   setImmediate(()=>{
-   void Promise.resolve().then(()=>runPlan(workbook,calculating,approved)).then(outcome=>{
+   void Promise.resolve().then(()=>runPlan(workbook,{...calculating,...(compound?{approvedCandidate:proposal.previewCandidate}:{})},approved)).then(outcome=>{
     const fresh=read(job.id);
     if(fresh?.status==='calculating')finishExecution(fresh,outcome);
    }).catch(error=>{
@@ -316,7 +355,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   const job=read(id);
   const deliveryId=job?.deliveryId||hintDelivery;
   const worker=job&&workers.get(jobWorkspace(job));
-  if(!configured||!worker||!recoverableModes.has(job?.mode)||!awaitingResult.has(job.status)||!deliveryPattern.test(deliveryId||''))return job;
+  if(!configured||!worker||!recoverableModes.has(job?.mode)||!(awaitingResult.has(job.status)||legacySchemaReply(job))||!deliveryPattern.test(deliveryId||''))return job;
   let run;
   try{
    const response=await fetchRun(runUrl(worker)+'/'+encodeURIComponent(deliveryId),{
@@ -325,7 +364,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    if(response.ok)run=await response.json();
   }catch{/* Keep the original request pending if the workspace cannot be reached. */}
   const current=read(id),target=run?.returnTo;
-  if(!current||current.deliveryId&&current.deliveryId!==deliveryId||!awaitingResult.has(current.status)||
+  if(!current||current.deliveryId&&current.deliveryId!==deliveryId||!(awaitingResult.has(current.status)||legacySchemaReply(current))||
      run?.id!==deliveryId||run.workspaceId!==worker.workspace||target?.workspaceId!==worker.returnWorkspace||
      target.correlationId!==id||target.path!==assistantCallbackPath||!target.appId||returnAppId&&target.appId!==returnAppId)return current;
   const resultRecovery={source:'praetor-open-agent-api',deliveryId:run.id,completedAt:run.completedAt,at:time()};
@@ -333,7 +372,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   if(['failed','interrupted','cancelled'].includes(run.status))return save({...fetched,status:'failed',code:'WORKSPACE_'+run.status.toUpperCase()});
   if(run.status!=='completed')return current.deliveryId?current:save({...current,deliveryId,status:'waiting',code:undefined});
   const reply=assistantReply(run.result,effects[current.mode]);
-  if(reply)return acceptResult(fetched,reply);
+  if(reply)return acceptResult({...fetched,responseContractRevision:2,...(legacySchemaReply(current)?{recoveredSchemaError:{code:current.code,reply:current.reply,at:time()}}:{})},reply);
   if(current.code==='WORKSPACE_REPLY_INCOMPLETE')return current;
   return save({...fetched,status:'unconfirmed',code:'WORKSPACE_REPLY_INCOMPLETE'});
  }
@@ -385,9 +424,11 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const job=name.endsWith('.json')&&read(name.slice(0,-5));
    if(job?.status==='submitting')save({...job,status:'unconfirmed',code:'WORKSPACE_SUBMIT_UNCERTAIN'});
    if(job?.status==='calculating'){
-    if(job.reply?.state==='replan')setImmediate(()=>{try{startExecution(job,job.reply);}catch{save({...job,status:'failed',code:'PLAN_INTERRUPTED'});}});
+    if(job.executionPhase==='preview'&&job.reply?.state==='proposal')setImmediate(()=>startRulePreview(job,job.reply,job.planRequest.priorityPolicy));
+    else if(job.reply?.state==='replan')setImmediate(()=>{try{startExecution(job,job.reply);}catch{save({...job,status:'failed',code:'PLAN_INTERRUPTED'});}});
     else save({...job,status:'failed',code:'PLAN_INTERRUPTED'});
    }
+   if(legacySchemaReply(job)&&deliveryPattern.test(job.deliveryId||''))setImmediate(()=>{void recoverWorkerResult(job.id).catch(()=>{});});
   }
   const base='/assistant';
   router.get(base+'/status',(req,res)=>{
@@ -421,7 +462,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const v=context(JSON.parse(req.query.identity||'null'),req),user=req.apsAssistant;
    const scope=planSession(user.actor,v,worker.workspace);
    if(req.query.recover==='1'){
-    const pending=session(scope).findLast(job=>recoverableModes.has(job.mode)&&awaitingResult.has(job.status)&&job.deliveryId);
+    const pending=session(scope).findLast(job=>recoverableModes.has(job.mode)&&(awaitingResult.has(job.status)||legacySchemaReply(job))&&job.deliveryId);
     if(pending)await recoverWorkerResult(pending.id);
    }
    res.set('Cache-Control','no-store');
@@ -472,11 +513,13 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    }
    const scope=planSession(user.actor,v,worker.workspace),history=session(scope);
    if(history.some(j=>busy.has(j.status)&&j.status!=='unconfirmed'))throw problem(409,'ASSISTANT_BUSY','所选工作区正在处理本对话的上一条请求。');
-   const compatible=history.filter(j=>j.identity.fingerprint===v.identity.fingerprint);
-   const isProposal=(job,kind)=>job.mode===kind&&job.status==='completed'&&
-    (kind==='plan'?job.reply?.state==='replan'&&job.targets?.length:job.reply?.state==='proposal');
-   const alreadyHandled=proposal=>history.some(j=>j.proposalId===proposal.id&&
-    !(proposal.mode==='plan'&&j.status==='failed'&&retryablePlanErrors.has(j.code)));
+   const compatible=history.filter(j=>j.identity.fingerprint===v.identity.fingerprint||mode==='apply'&&rulesContextMatches(j,v.identity));
+   const isProposal=(job,kind)=>job.status==='completed'&&(kind==='plan'?
+    (job.mode==='plan'&&job.reply?.state==='replan'||job.mode==='rule'&&job.reply?.planTrial?.status==='passed')&&job.targets?.length:
+    job.mode===kind&&job.reply?.state==='proposal');
+   const alreadyHandled=(proposal,kind=proposal.mode==='plan'?'plan':'rule')=>history.some(j=>j.proposalId===proposal.id&&
+    (kind==='plan'?['apply-plan','direct-plan'].includes(j.mode):j.mode==='apply')&&
+    !(kind==='plan'&&j.status==='failed'&&retryablePlanErrors.has(j.code)));
    const textApproval=!confirmation&&approvesPreviousPlan(text);
    let proposal;
    if(confirmation)proposal=compatible.find(j=>j.id===proposalId&&isProposal(j,mode==='apply-plan'?'plan':'rule'));
@@ -489,7 +532,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
     proposal=pending[0]??latest[0];
     if(!proposal)throw problem(409,'ASSISTANT_APPROVAL_REQUIRED','当前排程还没有可执行的建议，请先取得具体方案。');
    }
-   if((confirmation||textApproval)&&(!proposal||alreadyHandled(proposal)))
+   if((confirmation||textApproval)&&(!proposal||alreadyHandled(proposal,mode==='apply-plan'?'plan':proposal?.mode==='plan'?'plan':'rule')))
     throw problem(409,'ASSISTANT_PROPOSAL_INVALID','建议已执行或已失效，请查看对话中的最新状态。');
    const requestedTargets=mode==='plan'&&!textApproval?planTargets(v.run.result.demandResults,text):[];
    const direct=mode==='plan'&&!textApproval&&requestedTargets.length>0&&requestsImmediatePlan(text);
@@ -506,7 +549,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const targets=planConfirmation?proposal.targets:requestedTargets;
    if(textApproval&&planConfirmation&&planTargets(v.run.result.demandResults,text).some(id=>!targets.includes(id)))
     throw problem(409,'ASSISTANT_APPROVAL_SCOPE_CHANGED','本条消息提到了原建议范围外的需求，请先更新方案。');
-   const allowMove=planConfirmation?proposal.allowMove:requestedMove;
+   const allowMove=planConfirmation?(proposal.mode==='rule'?proposal.previewAllowMove:proposal.allowMove):requestedMove;
    const confirmedAt=proposal||direct?time():undefined;
    if(planConfirmation){
     const executing=startExecution({id,workspaceId:worker.workspace,requestFingerprint,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,
@@ -528,17 +571,19 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const proposalRef=local&&proposal&&referenceTo(file(proposal.id));
    const ruleKnowledge=workMode==='rule'?rulesLibrary.snapshot():undefined;
    if(ruleKnowledge)contextData.ruleKnowledge=ruleKnowledge;
+   const priorityPolicy=workMode==='rule'&&requestedGradePolicy(text);
+   const planRequest=priorityPolicy?{priorityPolicy,previewOnly:true}:undefined;
    const packet=assistantPacket({mode:workMode,text:proposal?.text||question,context:contextData,targets,allowMove,imageFiles,
     approved:confirmedAt?{id,confirmedAt,...(proposal?{proposalId:proposal.id,...(proposalRef?{proposalRef}:{reply:proposal.reply})}:{}),
      ...(direct||textApproval?{source:'message',confirmationText:text}:{source:'button'})}:undefined,
-    workspaceId:worker.workspace,sessionId:scope.id,history:previous});
+    workspaceId:worker.workspace,sessionId:scope.id,history:previous,planRequest});
    const document=prepareAssistantContext({dataDir,workspaceRoot,worker,requestId:id,packet});
-   const prompt=assistantInstruction({mode:workMode,text:packet.question,contextRef:document.reference,allowMove,imageFiles,workspaceId:worker.workspace,sessionId:scope.id});
+   const prompt=assistantInstruction({mode:workMode,text:packet.question,contextRef:document.reference,allowMove,imageFiles,workspaceId:worker.workspace,sessionId:scope.id,planRequest});
    if(Buffer.byteLength(prompt)>32*1024)throw problem(422,'ASSISTANT_INPUT_TOO_LARGE','问题和相关资料较多，请缩短本次问题。');
    const job=save({id,workspaceId:worker.workspace,requestFingerprint,sessionId:scope.id,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,proposalId:proposal?.id,approvalId:confirmedAt?id:undefined,confirmedAt,
     text:mode==='apply'?'确认更新本条规则库提案':question,imageFiles,imageFingerprint,contextRef:document.reference,
     ...(ruleKnowledge?{rulesRevision:ruleKnowledge.revision}:{}),...(workMode==='apply'?{approvedRole:user.role,approvedName:user.name}:{}),
-    createdAt:time(),status:'submitting'});
+    ...(planRequest?{planRequest}:{}),canPreview:rights(user,'plan'),responseContractRevision:2,createdAt:time(),status:'submitting'});
    res.status(202).json(visible(await dispatch(job,worker,prompt,[...(document.attachment?[document.attachment]:[]),...images])));
   }));
  }

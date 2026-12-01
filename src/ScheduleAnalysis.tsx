@@ -8,15 +8,16 @@ import {equipmentContextUrl,type QueryApi,type QueryIdentity} from './QueryRepor
 import {AgentIcon,ScreenshotPreview} from './AssistantVisuals';
 import './ScheduleAnalysis.css';
 import {RuleChangeProposal,type RuleChange,type RuleImpact,type RuleLibraryReceipt} from './RuleChangeProposal';
+import {RulePlanTrial,type PlanTrial} from './RulePlanTrial';
 
 type Mode='consult'|'plan'|'rule';
 type ReplyStats={durationMs?:number;elapsedMs?:number;creditsUsed?:number;executionMs?:number;totalTokens?:number;inputTokens?:number;outputTokens?:number;model?:string};
 type Reply={state:string;summary:string;findings:string[];recommendations:string[];runId?:string;applied?:boolean;changedTasks?:number;
- ruleChanges?:RuleChange[];ruleImpacts?:RuleImpact[];ruleLibrary?:RuleLibraryReceipt;
+ ruleChanges?:RuleChange[];ruleImpacts?:RuleImpact[];ruleLibrary?:RuleLibraryReceipt;planTrial?:PlanTrial;
  executionPlan?:{priorityDemandIds:string[];keepDeliveryDemandIds:string[]};
  affectedDemands?:{id:string;beforeArrival:string|null;afterArrival:string|null;status:string;arrivalChanged:boolean;assignmentsChanged:boolean}[]};
 type Turn={id:string;workspaceId?:string;mode:Mode|'apply'|'apply-plan'|'direct-plan';status:string;text:string;createdAt:string;updatedAt:string;sourceRunId?:string;proposalId?:string;confirmedAt?:string;allowMove?:boolean;targets?:string[];imageFiles?:string[];reply?:Reply;code?:string;deliveryId?:string;receipt?:string;
- dispatchInfo?:{httpStatus?:number;at:string;traceId?:string;durationMs?:number;failure?:'response'|'timeout'|'transport'};callbackInfo?:{event:string;at:string};recoveredAt?:string;replyStats?:ReplyStats;localExecution?:boolean};
+ dispatchInfo?:{httpStatus?:number;at:string;traceId?:string;durationMs?:number;failure?:'response'|'timeout'|'transport'};callbackInfo?:{event:string;at:string};recoveredAt?:string;replyStats?:ReplyStats;localExecution?:boolean;executionPhase?:string};
 type WorkspaceOption={id:string;linked:boolean};
 type Connection={available:boolean;code:string;message:string;runtime?:{mode:'prod'|'dev';deploymentGeneration?:number;appInstanceId?:string;serverTime:string};
  workspace?:{id:string};defaultWorkspace?:string;workspaces?:WorkspaceOption[]};
@@ -457,6 +458,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
  }
 
  const inCurrentRun=(turn:Turn)=>!turn.sourceRunId||turn.sourceRunId===currentRunId;
+ const canConfirmRule=(turn:Turn)=>inCurrentRun(turn)||turn.mode==='rule'&&!!turn.reply?.planTrial&&turns.some(item=>item.proposalId===turn.id&&item.reply?.applied&&item.reply.runId===currentRunId);
  const active=turns.some(turn=>inCurrentRun(turn)&&inProgress.has(turn.status)),pending=busy||active||!contextReady||historyCheck!=='passed';
  const canSendContent=Boolean(text.trim())||images.length>0;
  function addImages(files:File[]){
@@ -483,16 +485,16 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
   if(!clipboard.getData('text/plain'))event.preventDefault();
   addImages(files);
  }
- async function send(proposal?:Turn){
-  if(!identity||sending.current||pending||!connection?.available||proposal&&!inCurrentRun(proposal)||(!proposal&&(!canSendContent||mode==='plan'&&!rights.canPlan)))return;
+ async function send(proposal?:Turn,confirmationMode?:'apply'|'apply-plan'){
+  if(!identity||sending.current||pending||!connection?.available||proposal&&!(confirmationMode==='apply-plan'||proposal.mode==='plan'?inCurrentRun(proposal):canConfirmRule(proposal))||(!proposal&&(!canSendContent||mode==='plan'&&!rights.canPlan)))return;
   sending.current=true;setBusy(true);setError(undefined);
   const entered=text.trim();
   let requestId:string|undefined;
   try{
    requestId=crypto.randomUUID();
-   if(proposal?.mode==='plan'||!proposal&&mode==='plan'&&requestsImmediatePlan(entered))directRequests.current.add(requestId);
+   if(confirmationMode==='apply-plan'||proposal?.mode==='plan'||!proposal&&mode==='plan'&&requestsImmediatePlan(entered))directRequests.current.add(requestId);
    const attachments=proposal?[]:await Promise.all(images.map(image=>encodeImage(image.file)));
-   const turn=await checkedApi('发送消息',base+'/turns',{id:requestId,identity,workspaceId:connection.workspace?.id||workspaceId||undefined,mode:proposal?(proposal.mode==='plan'?'apply-plan':'apply'):mode,
+   const turn=await checkedApi('发送消息',base+'/turns',{id:requestId,identity,workspaceId:connection.workspace?.id||workspaceId||undefined,mode:proposal?(confirmationMode||(proposal.mode==='plan'?'apply-plan':'apply')):mode,
     ...(proposal?{proposalId:proposal.id}:{text:entered,allowMove:mode==='plan'&&allowMove,...(attachments.length?{images:attachments}:{})})}) as Turn;
    if(!alive.current)return;
    if(turn.mode==='direct-plan'||turn.mode==='apply-plan')directRequests.current.add(turn.id);
@@ -563,7 +565,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
          {demand.assignmentsChanged&&' · 工序安排变动'}</li>)}</ul>
        </details>}
        {turn.status!=='completed'&&<p className={turn.status==='failed'?'aps-ai-alert':'aps-ai-turn-status'} role="status">
-        {errorLabels[turn.code||'']||(statusLabels[turn.status]||turn.status)}
+        {turn.executionPhase==='preview'?'正在实际试排并核对各等级影响…':errorLabels[turn.code||'']||(statusLabels[turn.status]||turn.status)}
        </p>}
        {(turn.status==='failed'||turn.status==='unconfirmed')&&<button type="button" className="aps-ai-view-diagnostics" onClick={()=>showPanel('diagnostics',turn.id)}>查看诊断</button>}
        {inCurrentRun(turn)&&turn.mode==='plan'&&turn.reply?.state==='replan'&&turn.status==='completed'&&<>
@@ -576,13 +578,16 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
          :rights.canPlan?<button type="button" className="aps-ai-confirm" disabled={pending} onClick={()=>void send(turn)}>{turns.some(item=>item.proposalId===turn.id)?'重试已确认调整':'确认调整排程'}</button>
           :<span className="aps-ai-confirmed">确认调整需要排程维护权限</span>}
        </>}
-       {inCurrentRun(turn)&&turn.reply?.state==='proposal'&&turn.status==='completed'&&(
-        turns.some(item=>item.proposalId===turn.id)?<span className="aps-ai-confirmed">{turns.some(item=>item.proposalId===turn.id&&item.reply?.ruleLibrary)?'已更新规则库':turns.some(item=>item.proposalId===turn.id&&(item.status==='failed'||item.reply?.state==='blocked'))?'未完成入库，请查看后续回执':'确认已记录，正在核对入库'}</span>
+       {canConfirmRule(turn)&&turn.reply?.state==='proposal'&&turn.status==='completed'&&(
+        turns.some(item=>item.proposalId===turn.id&&item.mode==='apply')?<span className="aps-ai-confirmed">{turns.some(item=>item.proposalId===turn.id&&item.reply?.ruleLibrary)?'已更新规则库':turns.some(item=>item.proposalId===turn.id&&(item.status==='failed'||item.reply?.state==='blocked'))?'未完成入库，请查看后续回执':'确认已记录，正在核对入库'}</span>
          :!turn.reply.ruleChanges?.length?<span className="aps-ai-confirmed">请先补充规则变更明细</span>
           :turn.reply.ruleChanges.some(change=>!change.examples?.length)?<span className="aps-ai-confirmed">请先补充每条规则的业务例子</span>
           :rights.canApply?<button type="button" className="aps-ai-confirm" disabled={pending} onClick={()=>void send(turn)}>确认更新规则库（{turn.reply.ruleChanges.length} 条）</button>
            :<span className="aps-ai-confirmed">更新规则库需要管理员确认</span>
        )}
+       {turn.reply?.planTrial&&<RulePlanTrial trial={turn.reply.planTrial} disabled={pending||!inCurrentRun(turn)} canPlan={rights.canPlan}
+        applied={turns.some(item=>item.proposalId===turn.id&&['apply-plan','direct-plan'].includes(item.mode)&&item.status!=='failed')}
+        onApply={()=>void send(turn,'apply-plan')}/>}
        {turn.reply?.state==='updated'&&turn.reply.runId&&(turn.reply.runId===currentRunId?
         <span className="aps-ai-confirmed">已切换到此排程</span>:<button type="button" className="aps-ai-confirm" onClick={()=>void openRun(turn.reply!.runId!)}>查看更新后的排程</button>)}
        {turn.deliveryId&&<p className="aps-ai-turn-status">工作区投递编号 <code>{turn.deliveryId}</code></p>}
@@ -598,7 +603,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
      {mode==='plan'&&<label className="aps-ai-checkbox"><input type="checkbox" checked={allowMove} onChange={e=>setAllowMove(e.target.checked)}/>允许调整其他已排任务</label>}
      {mode==='plan'&&<small>{requestsImmediatePlan(text)?'调整范围明确时直接试排，校验通过后更新计划；范围待明确时先分析讨论。':'可以直接描述目标、继续追问或粘贴截图；AI 会分析并提出具体调整建议。'}</small>}
      {mode==='plan'&&stream==='已连接'&&!rights.canPlan&&<small>当前账号可以查询排程。调整计划需要排程维护权限。</small>}
-     {mode==='rule'&&<small>分析后会列出涉及的规则、修改前后及适用场景；确认提案后才更新规则库。</small>}
+     {mode==='rule'&&<small>会列出关联规则和具体变更；同时要求按甲、乙、丙等级重排时，会实际试排并展示前后影响。规则入库和采用试排结果分别确认。</small>}
      {!!images.length&&<ul className="aps-ai-screenshots" aria-label="待发送图片">
       {images.map((image,index)=><ScreenshotPreview key={image.id} file={image.file} label={'截图 '+(index+1)} busy={busy}
        onRemove={()=>setImages(items=>items.filter(item=>item.id!==image.id))}/>)}
