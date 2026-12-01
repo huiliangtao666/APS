@@ -93,6 +93,7 @@
 .ai-rule-source pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--ai-panel); border-radius: 6px; max-width: 100%; }
 .ai-rule-explanation p, .ai-rule-example p, .ai-rule-origins p { line-height: 1.85; }
 .ai-rule-example { border-left: 3px solid #397e9c; padding: 1px 16px; background: #f2f8fb; margin: 20px 0; }
+.ai-rule-example small { display: block; color: #627584; margin: 8px 0 12px; font-size: 12px; }
 .ai-rule-evidence { margin: 16px 0; border: 1px solid var(--ai-line); border-radius: 8px; padding: 13px 15px; }
 .ai-rule-evidence > summary { font-weight: 600; }
 .ai-rule-observation { border-bottom: 1px solid var(--ai-line); padding: 10px 0; }

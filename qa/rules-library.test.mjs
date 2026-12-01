@@ -14,7 +14,7 @@ function fixture(t){
  return {dataDir,library:createRulesLibrary({dataDir}),file:path.join(dataDir,'rules-knowledge','confirmed-changes.json')};
 }
 const change=(extra={})=>({action:'create',title:'仅在指定测试班次内优先安排同品需求。',description:['在指定班次内先尝试同品连续生产，但仍满足物料、资源、交付与冻结保护。'],
- scope:'仅适用于已确认的指定测试班次，不覆盖其他场景。',rationale:'用户希望减少本场景中的无谓换型。',impact:'同品顺序可能变化，现有生产计划不自动改变。',acceptance:['相同数据比较清洗占用，并核对未排和交付不恶化。'],conflictsWith:[],...extra});
+ examples:['若两笔同品需求均在本班次适用，可先尝试相邻处理，仍分别检查资源和交付。'],scope:'仅适用于已确认的指定测试班次，不覆盖其他场景。',rationale:'用户希望减少本场景中的无谓换型。',impact:'同品顺序可能变化，现有生产计划不自动改变。',acceptance:['相同数据比较清洗占用，并核对未排和交付不恶化。'],conflictsWith:[],...extra});
 const approval=()=>({id:randomUUID(),proposalId:randomUUID(),actor:'issuer#planner',name:'planner',role:'admin',confirmedAt:new Date().toISOString(),workspaceId:'APS-Test'});
 function proposal(library,changes){const snapshot=library.snapshot();return {rulesRevision:snapshot.revision,ruleChanges:library.normalizeChanges(changes,snapshot.revision)};}
 
@@ -25,7 +25,7 @@ test('analysis does not write; explicit confirmation revises, creates and keeps 
  assert.equal(fs.existsSync(file),false);assert.equal(library.ruleDetails(original.id).title,original.title);
  const receipt=library.applyChanges(p,approval());assert.equal(receipt.affectedRules.length,3);
  assert.equal(library.listRules().total,86);
- const revised=library.ruleDetails(original.id);assert.equal(revised.title,p.ruleChanges[0].title);assert.equal(revised.revisions[0].title,original.title);
+ const revised=library.ruleDetails(original.id);assert.equal(revised.title,p.ruleChanges[0].title);assert.equal(revised.revisions[0].title,original.title);assert.deepEqual(revised.examples,p.ruleChanges[0].examples);
  assert.equal(revised.maturity.level,'L1');assert.equal(revised.maturity.provisional,false);assert.equal(revised.maturity.scenarios.length,0);
  const variant=library.ruleDetails(receipt.affectedRules[1].id);assert.equal(variant.approval.relatedRuleId,original.id);assert.match(variant.conflictResolution,/两个场景/);
  assert.equal(variant.conflictRules[0].title,original.title);
@@ -39,6 +39,8 @@ test('stale proposals, missing conflict scopes and unapproved writes fail withou
  assert.throws(()=>library.normalizeChanges([change({action:'revise',ruleId:'B-00000000000000'})],old.rulesRevision),/不存在/);
  assert.throws(()=>library.normalizeChanges(undefined,old.rulesRevision),/变更明细/);
  assert.throws(()=>library.applyChanges(old,{...approval(),role:'member'}),/明确确认/);assert.equal(fs.existsSync(file),false);
+ assert.throws(()=>library.normalizeChanges([change({examples:[]})],old.rulesRevision),/业务例子/);
+ assert.throws(()=>library.normalizeChanges([change({examples:['例子甲。','例子乙。','例子丙。']})],old.rulesRevision),/1至2/);
  library.applyChanges(proposal(library,[change({title:'先确认的另一条测试规则。'})]),approval());const bytes=fs.readFileSync(file);
  assert.throws(()=>library.applyChanges(old,approval()),/已有更新/);assert.deepEqual(fs.readFileSync(file),bytes);
 });

@@ -12,7 +12,7 @@ const snapshot={...ruleInventory.snapshot,ruleCount:entries.length,sourceEntryCo
  method:'按业务含义归纳现有代码与配置，将相关参数、策略和检查合并说明；不同入口、版本及候选口径保留在说明与来源中。'};
 const metadata={snapshot,groups:business.groups,kinds:ruleInventory.kinds};
 const byId=new Map([...ruleInventory.entries,...entries].map(entry=>[entry.id,entry]));
-const searchable=new Map(entries.map(entry=>[entry.id,[entry.id,entry.title,...entry.details,entry.example||'',entry.maturity.level,entry.maturity.label,...(entry.tags||[]),
+const searchable=new Map(entries.map(entry=>[entry.id,[entry.id,entry.title,...entry.details,...(entry.examples||[entry.example||'']),entry.maturity.level,entry.maturity.label,...(entry.tags||[]),
  ...entry.observations.map(item=>[item.id,item.title,item.summary,...item.details].join(' ')),
  ...entry.sources.map(source=>source.path+' '+source.symbol)].join(' ').toLocaleLowerCase()]));
 const fail=(message,status=422)=>{throw Object.assign(Error(message),{status,code:'RULES_KNOWLEDGE_INPUT'});};
@@ -24,7 +24,7 @@ export function createRuleCatalog(records,revision){
   groups:metadata.groups.map(g=>({...g,count:records.filter(e=>e.category===g.id).length})),
   kinds:[...metadata.kinds,{id:'proposal',title:'用户确认提案'}]};
  return {entries:records,metadata:catalogMetadata,byId:new Map([...ruleInventory.entries,...records].map(e=>[e.id,e])),
-  searchable:new Map(records.map(e=>[e.id,[e.id,e.title,e.scope||'',...e.details,e.maturity.label,...(e.tags||[]),
+  searchable:new Map(records.map(e=>[e.id,[e.id,e.title,e.scope||'',...e.details,...(e.examples||[e.example||'']),e.maturity.label,...(e.tags||[]),
    ...e.observations.map(o=>[o.id,o.title,...o.details].join(' ')),...e.sources.map(s=>s.path+' '+s.symbol)].join(' ').toLocaleLowerCase()]))};
 }
 

@@ -10,7 +10,7 @@ type Maturity=MaturityTag&{summary:string;gaps:string[];nextStep:string;confirma
 type Item={id:string;number:number;title:string;summary:string;category:string;kind:string;sourceEntryCount:number;sourceCount:number;maturity:MaturityTag};
 type Listing={snapshot:Snapshot;groups:Group[];kinds:Group[];items:Item[];total:number;page:number;pages:number};
 type Source={path:string;line:number;symbol:string;url:string;sha256:string;excerpt:string};
-type Detail=Item&{details:string[];example?:string;tags?:string[];inputOrigins:string[];snapshot:Snapshot;sources:Source[];maturity:Maturity;
+type Detail=Item&{details:string[];example?:string;examples?:string[];tags?:string[];inputOrigins:string[];snapshot:Snapshot;sources:Source[];maturity:Maturity;
  scope?:string;approval?:{proposalId:string;confirmationId:string;confirmedAt:string;approvedBy:string;action:string;relatedRuleId?:string};
  revisions?:{title:string;description:string[];scope?:string;revision:string;replacedAt:string}[];conflictResolution?:string;
  impact?:string;acceptance?:string[];
@@ -40,6 +40,7 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
   return()=>{active=false;};
  },[api,selection,attempt]);
  const label=(groups:Group[]|undefined,id:string)=>groups?.find(group=>group.id===id)?.title||id;
+ const examples=detail?.examples?.length?detail.examples:detail?.example?[detail.example]:[];
  const renderSource=(source:Source,index:number)=><section key={source.path+':'+source.line+':'+index} className="ai-rule-source">
   <a href={source.url} target="_blank" rel="noreferrer">{source.path} · 第 {source.line} 行 ↗</a>
   <details><summary>核对该位置的原始实现</summary>{source.symbol&&<p>对应函数或配置为 <code>{source.symbol}</code>。</p>}<pre>{source.excerpt}</pre><p>文件校验值：<code>{source.sha256}</code></p></details>
@@ -68,7 +69,7 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
     {detail.conflictResolution&&<p><strong>与已有规则的关系：</strong>{detail.conflictResolution}</p>}
     {detail.impact&&<p><strong>本次变更的预期影响：</strong>{detail.impact}</p>}
     {!!detail.acceptance?.length&&<section><h3>本次变更的验证计划</h3><ul>{detail.acceptance.map((line,index)=><li key={index}>{line}</li>)}</ul><p>以上为已确认提案中的验收办法，尚不代表已具备完整测试数据或已经验证通过。</p></section>}
-    {detail.example&&<section className="ai-rule-example"><h3>举个例子</h3><p>{detail.example}</p></section>}
+    {!!examples.length&&<section className="ai-rule-example" aria-label="规则业务例子"><h3>举个例子</h3>{examples.map((example,index)=><p key={index}>{examples.length>1&&<strong>例 {index+1}：</strong>}{example}</p>)}<small>示意场景，用于帮助理解规则。</small></section>}
     <h3>规则源头</h3><p>这条业务描述归并了 {detail.sourceEntryCount} 项原始记录，对应 {detail.sourceCount} 处实现或配置位置；同一含义的参数、策略和检查不再分散列出。</p>
     <div className="ai-rule-origins">{detail.originSummary.map(origin=><p key={origin.kind}><strong>{origin.label}（{origin.count} 项）：</strong>{origin.description}</p>)}</div>
     {!!detail.inputOrigins.length&&<p>部分源码还记载了原始输入或设计依据：{detail.inputOrigins.map((url,index)=><a key={url} href={url} target="_blank" rel="noreferrer">依据 {index+1} ↗ </a>)}</p>}

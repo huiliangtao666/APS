@@ -257,7 +257,7 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.equal(resourceReply.replyStats.creditsUsed,0.25);
  assert.equal(resourceReply.replyStats.model,undefined);
 
- const newRule=title=>({action:'create',title:title+'仅用于本次测试场景。',description:['在本次明确的隔离测试场景内按已经确认的建议处理需求。'],scope:'仅适用于本条隔离测试场景。',rationale:'测试确认后规则才写入规则库。',impact:'仅改变本次规则库内容，不改变排程。',acceptance:['通过本条测试场景检查来源与确认记录。'],conflictsWith:[]});
+ const newRule=title=>({action:'create',title:title+'仅用于本次测试场景。',description:['在本次明确的隔离测试场景内按已经确认的建议处理需求。'],examples:['同样两张需求先确认测试范围，再记录本次规则优化的文字，不直接改变原计划。'],scope:'仅适用于本条隔离测试场景。',rationale:'测试确认后规则才写入规则库。',impact:'仅改变本次规则库内容，不改变排程。',acceptance:['通过本条测试场景检查来源与确认记录。'],conflictsWith:[]});
  const proposal=await submit('rule','试着添加一条合并清洗的规则');
  assert.equal((await post({id:randomUUID(),mode:'apply',proposalId:proposal.job.id})).status,409);
  assert.equal(calls.length,3);

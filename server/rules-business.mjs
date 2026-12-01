@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {businessRuleContent} from './rules-business-content.mjs';
+import {businessRuleExamples} from './rules-business-examples.mjs';
 
 export const businessGroups=[
  ['strategy','排程目标与方案选择'],['material','物料、库存与采购'],['process','工艺、清洗与生产批次'],
@@ -63,6 +64,8 @@ export function buildBusinessRules(inventory){
  const categoryOrder=new Map(businessGroups.map(([id],i)=>[id,i]));
  const entries=definitions.sort((a,b)=>categoryOrder.get(a.category)-categoryOrder.get(b.category)).map((definition,index)=>{
   if(!definition.members.length)throw Error('Business rule has no source: '+definition.key);
+  const examples=[...new Set([definition.example,...(businessRuleExamples[definition.key]||[])].filter(Boolean))].slice(0,2);
+  if(!examples.length)throw Error('Business rule has no illustration: '+definition.key);
   const sources=new Map();
   for(const member of definition.members)for(const source of member.sources){
    const key=source.path+':'+source.line+':'+source.offset;
@@ -78,7 +81,7 @@ export function buildBusinessRules(inventory){
    description:kind==='schema'?'相关工作簿字段共同说明这条业务约束需要哪些资料。':kind==='parameter'||kind==='boundary'?'相关配置项及取值边界被归并到同一业务含义中，编号保留供追溯。':kind==='algorithm'?'排程方法的处理步骤被改写为业务上的方案选择方式。':kind==='catalog'?'规则目录记录了原有约束名称、适用范围及支持标记。':'相应实现及检查记录提供了条件、处理方式和入口差异的依据。',
   }));
   return {id:'B-'+createHash('sha256').update(definition.key).digest('hex').slice(0,14),key:definition.key,number:index+1,kind:'business',
-   category:definition.category,title:definition.title,summary:definition.title,details:definition.details,example:definition.example,
+   category:definition.category,title:definition.title,summary:definition.title,details:definition.details,example:examples[0],examples,
    tags:codes,sourceKinds:kinds,sourceCount:sources.size,sourceEntryCount:definition.members.length,sources:[...sources.values()],originSummary,inputOrigins,
    observations:definition.members.map(({id,title,summary,details,kind,tags,sources,inputOrigin})=>({id,title,summary,details,kind,tags,sources,inputOrigin})),
   };

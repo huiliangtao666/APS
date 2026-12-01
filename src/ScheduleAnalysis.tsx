@@ -579,6 +579,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
        {inCurrentRun(turn)&&turn.reply?.state==='proposal'&&turn.status==='completed'&&(
         turns.some(item=>item.proposalId===turn.id)?<span className="aps-ai-confirmed">{turns.some(item=>item.proposalId===turn.id&&item.reply?.ruleLibrary)?'已更新规则库':turns.some(item=>item.proposalId===turn.id&&(item.status==='failed'||item.reply?.state==='blocked'))?'未完成入库，请查看后续回执':'确认已记录，正在核对入库'}</span>
          :!turn.reply.ruleChanges?.length?<span className="aps-ai-confirmed">请先补充规则变更明细</span>
+          :turn.reply.ruleChanges.some(change=>!change.examples?.length)?<span className="aps-ai-confirmed">请先补充每条规则的业务例子</span>
           :rights.canApply?<button type="button" className="aps-ai-confirm" disabled={pending} onClick={()=>void send(turn)}>确认更新规则库（{turn.reply.ruleChanges.length} 条）</button>
            :<span className="aps-ai-confirmed">更新规则库需要管理员确认</span>
        )}

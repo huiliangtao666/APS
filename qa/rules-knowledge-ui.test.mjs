@@ -33,6 +33,8 @@ test('rules list selects business details and sources, and filtering/searching s
   return ruleDetails(parsed.pathname.split('/').at(-1));};
  const h=harness('RulesKnowledge.tsx','RulesKnowledge',api);await h.flush();
  assert.match(h.text(),/一句话规则/);assert.match(h.text(),/业务说明/);assert.match(h.text(),/规则源头/);
+ const examples=h.find(node=>node.props['aria-label']==='规则业务例子');
+ assert.match(text(examples),/例 1：/);assert.match(text(examples),/例 2：/);assert.match(text(examples),/示意场景/);
  const maturity=h.find(node=>node.props['aria-label']==='规则成熟度现状');
  assert.match(text(maturity),/成熟度现状/);assert.match(text(maturity),/候选/);assert.match(text(maturity),/还缺什么/);
  assert.match(text(maturity),/本轮未重跑/);assert.match(text(maturity),/第 5 页/);

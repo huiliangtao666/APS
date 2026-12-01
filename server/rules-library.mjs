@@ -13,7 +13,7 @@ const paragraphs=(value,label)=>{
  if(!Array.isArray(value)||!value.length||value.length>6)fail(422,'RULE_CHANGE_INPUT',label+'须提供1至6条完整说明。');
  return value.map(v=>text(v,label));
 };
-const brief=entry=>({id:entry.id,number:entry.number,title:entry.title,description:entry.details,scope:entry.scope||'按现有业务说明的适用范围',revision:entry.revision});
+const brief=entry=>({id:entry.id,number:entry.number,title:entry.title,description:entry.details,examples:entry.examples||[entry.example].filter(Boolean),scope:entry.scope||'按现有业务说明的适用范围',revision:entry.revision});
 
 export function createRulesLibrary({dataDir}={}){
  const file=dataDir&&path.join(dataDir,'rules-knowledge','confirmed-changes.json');
@@ -58,8 +58,10 @@ export function createRulesLibrary({dataDir}={}){
     fail(422,'RULE_CHANGE_CONFLICT_INPUT','冲突说明须引用现有规则，且不能重复。');
    const related=change.action==='variant'?[...new Set([existing.id,...conflictsWith])]:conflictsWith;
    const conflictResolution=related.length?text(change.conflictResolution,'冲突处理与场景划分'):'';
+   const examples=paragraphs(change.examples,'业务例子');
+   if(examples.length>2)fail(422,'RULE_CHANGE_INPUT','每条规则请提供1至2个完整业务例子。');
    return {action:change.action,...(existing?{ruleId:existing.id,before:brief(existing)}:{}),category,
-    title:text(change.title,'一句话规则',220),description:paragraphs(change.description,'业务说明'),scope:text(change.scope,'适用场景'),
+    title:text(change.title,'一句话规则',220),description:paragraphs(change.description,'业务说明'),examples,scope:text(change.scope,'适用场景'),
     rationale:text(change.rationale,'修正或新增的原因'),impact:text(change.impact,'预期影响'),acceptance:paragraphs(change.acceptance,'验收办法'),
     conflictsWith:related,conflictRules:related.map(id=>brief(current.entries.find(e=>e.id===id))),conflictResolution};
   });
@@ -95,15 +97,15 @@ export function createRulesLibrary({dataDir}={}){
     const inherited=original||baseRuleEntries[0];
     const entry={...(change.action==='revise'?original:{}),id,key:change.action==='revise'?original.key:'confirmed-'+id,kind:'business',
      number:change.action==='revise'?original.number:current.entries.length+affected.filter(e=>e.created).length+1,
-     category:change.category,title:change.title,summary:change.title,details:change.description,scope:change.scope,example:undefined,
+     category:change.category,title:change.title,summary:change.title,details:change.description,scope:change.scope,example:change.examples[0],examples:change.examples,
      tags:change.action==='revise'?original.tags:[],sources:change.action==='revise'?original.sources:[],
      sourceKinds:[...new Set([...(change.action==='revise'?original.sourceKinds:[]),'proposal'])],
      observations:[...(change.action==='revise'?original.observations:[]),{id:'U-'+digest([approval.id,index]).slice(0,14),kind:'proposal',title:'用户确认的规则变更',
-      summary:change.rationale,details:[change.scope,change.rationale,change.impact,...change.acceptance],sources:[]}],
+      summary:change.rationale,details:[change.scope,change.rationale,change.impact,...change.examples,...change.acceptance],sources:[]}],
      originSummary:[...(change.action==='revise'?original.originSummary.filter(o=>o.kind!=='proposal'):[]),{kind:'proposal',label:'用户确认记录',count:1,description:'本版本来自AI排程助手的规则优化提案，由用户审阅并明确确认后入库。'}],
      inputOrigins:change.action==='revise'?original.inputOrigins:[],approval:provenance,conflictsWith:change.conflictsWith,conflictRules:change.conflictRules,conflictResolution:change.conflictResolution,
      acceptance:change.acceptance,impact:change.impact,revisions:[...(change.action==='revise'?original.revisions||[]:[]),
-      ...(change.action==='revise'?[{title:original.title,description:original.details,scope:original.scope,revision:original.revision,replacedAt:at}]:[])],
+      ...(change.action==='revise'?[{title:original.title,description:original.details,examples:original.examples,scope:original.scope,revision:original.revision,replacedAt:at}]:[])],
      maturity:{...inherited.maturity,level:'L1',label:'L1 · 定义清楚',provisional:false,summary:'本版本的规则文字与适用场景已由用户确认入库；工程考题和执行实现仍需另行验证。',
       scenarios:[],gaps:['为本次确认的规则版本补充场景、数据与预期，并验证检查器与变更回归。'],confirmation:'用户已确认入库',
       nextStep:'围绕本次修正或新增的场景建立考题，确认预期后再推进自动验证。',businessStatus:'已确认的是规则库内容，尚未自动修改排程算法、配置或生产计划。',

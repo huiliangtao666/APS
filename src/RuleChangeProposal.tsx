@@ -1,4 +1,4 @@
-export type RuleChange={action:'revise'|'create'|'variant';ruleId?:string;title:string;description:string[];scope:string;rationale:string;impact:string;acceptance:string[];
+export type RuleChange={action:'revise'|'create'|'variant';ruleId?:string;title:string;description:string[];examples?:string[];scope:string;rationale:string;impact:string;acceptance:string[];
  conflictsWith:string[];conflictRules?:{id:string;number:number;title:string}[];conflictResolution:string;before?:{id:string;number:number;title:string;description:string[];scope:string}};
 export type RuleImpact={ruleId:string;number:number;title:string;impact:string};
 export type RuleLibraryReceipt={confirmationId:string;recordedAt:string;affectedRules:{id:string;number:number;title:string;action:string;scope:string}[]};
@@ -13,6 +13,7 @@ export function RuleChangeProposal({changes,impacts,receipt}:{changes?:RuleChang
     <details><summary>查看原规则说明</summary>{change.before.description.map((line,i)=><p key={i}>{line}</p>)}</details></>:<p>当前提案作为新规则入库，不覆盖已有条目。</p>}
    <p><strong>{change.action==='revise'?'拟修正为：':'拟新增规则：'}</strong>{change.title}</p>
    {change.description.map((line,i)=><p key={i}>{line}</p>)}
+   {!!change.examples?.length&&<div className="aps-ai-rule-examples"><p><strong>举个例子</strong></p>{change.examples.map((example,i)=><p key={i}>例 {i+1}：{example}</p>)}</div>}
    <p><strong>适用场景：</strong>{change.scope}</p><p><strong>原因：</strong>{change.rationale}</p><p><strong>预期影响：</strong>{change.impact}</p>
    {!!change.conflictsWith.length&&<p><strong>与已有规则的关系：</strong>{change.conflictResolution}</p>}
    {!!change.conflictRules?.length&&<ul>{change.conflictRules.map(rule=><li key={rule.id}>相关规则 {rule.number}. {rule.title}</li>)}</ul>}
