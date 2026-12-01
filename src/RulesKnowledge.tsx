@@ -3,10 +3,14 @@ import type {QueryApi} from './QueryReportsTypes';
 
 type Snapshot={sha:string;ruleCount:number;sourceEntryCount:number;sourceFileCount:number;representedFileCount:number;method:string};
 type Group={id:string;title:string;count:number};
-type Item={id:string;number:number;title:string;summary:string;category:string;kind:string;sourceEntryCount:number;sourceCount:number};
+type MaturityTag={level:string;label:string;provisional:boolean};
+type Maturity=MaturityTag&{summary:string;gaps:string[];nextStep:string;confirmation:string;businessStatus:string;latestVerification:string;
+ assessedAt:string;sourceSha:string;basis:string;framework:{title:string;version:string;slide:number};levels:{id:string;title:string;criterion:string}[];
+ scenarios:{title:string;path:string;line:number;scope:string;url:string;evidenceType:string;executionStatus:string}[]};
+type Item={id:string;number:number;title:string;summary:string;category:string;kind:string;sourceEntryCount:number;sourceCount:number;maturity:MaturityTag};
 type Listing={snapshot:Snapshot;groups:Group[];kinds:Group[];items:Item[];total:number;page:number;pages:number};
 type Source={path:string;line:number;symbol:string;url:string;sha256:string;excerpt:string};
-type Detail=Item&{details:string[];example?:string;tags?:string[];inputOrigins:string[];snapshot:Snapshot;sources:Source[];
+type Detail=Item&{details:string[];example?:string;tags?:string[];inputOrigins:string[];snapshot:Snapshot;sources:Source[];maturity:Maturity;
  originSummary:{kind:string;label:string;count:number;description:string}[];observations:{id:string;title:string;details:string[];kind:string}[]};
 const endpoint='/collaboration/rules';
 
@@ -41,7 +45,7 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
    {listError&&<p role="alert">{listError} <button type="button" onClick={()=>retry(n=>n+1)}>重试</button></p>}
    <p role="status">{loading?'正在读取业务规则…':`找到 ${listing?.total||0} 条 / 共 ${listing?.snapshot.ruleCount||0} 条业务规则`}</p>
    <div className="ai-record-list" aria-busy={loading}>{!loading&&listing?.items.map(item=><button key={item.id} type="button" aria-pressed={selection===item.id} onClick={()=>setSelection(item.id)}>
-    <strong>{item.number}. {item.title}</strong><small>{label(listing.groups,item.category)}</small>
+    <strong>{item.number}. {item.title}</strong><span className="ai-rule-list-meta"><small>{label(listing.groups,item.category)}</small><span className={'ai-maturity-badge is-'+item.maturity.level.toLowerCase()} title="依据PPT进行的AI初评，候选不代表业务已确认或本次验证通过。">{item.maturity.label}</span></span>
    </button>)}</div>
    {!loading&&!listError&&!listing?.items.length&&<p>未找到匹配规则，可调整关键词或筛选条件。</p>}
    {listing&&<div className="ai-rules-pagination"><button type="button" disabled={loading||listing.page<=1} onClick={()=>setPage(listing.page-1)}>上一页</button><span>{listing.page} / {listing.pages}</span><button type="button" disabled={loading||listing.page>=listing.pages} onClick={()=>setPage(listing.page+1)}>下一页</button></div>}
@@ -56,6 +60,16 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
     <h3>规则源头</h3><p>这条业务描述归并了 {detail.sourceEntryCount} 项原始记录，对应 {detail.sourceCount} 处实现或配置位置；同一含义的参数、策略和检查不再分散列出。</p>
     <div className="ai-rule-origins">{detail.originSummary.map(origin=><p key={origin.kind}><strong>{origin.label}（{origin.count} 项）：</strong>{origin.description}</p>)}</div>
     {!!detail.inputOrigins.length&&<p>部分源码还记载了原始输入或设计依据：{detail.inputOrigins.map((url,index)=><a key={url} href={url} target="_blank" rel="noreferrer">依据 {index+1} ↗ </a>)}</p>}
+    <section className="ai-rule-maturity" aria-label="规则成熟度现状">
+     <div className="ai-rule-maturity-heading"><h3>成熟度现状</h3><span className={'ai-maturity-badge is-'+detail.maturity.level.toLowerCase()}>{detail.maturity.label}</span><small>AI 初评 · {detail.maturity.confirmation}</small></div>
+     <p>{detail.maturity.summary}</p>
+     <p className="ai-maturity-candidate-note">候选表示已具备相应的准备证据，尚未认定正式达标。成熟度与业务是否生效、最近一次验证是否通过分别判断。</p>
+     <div className="ai-maturity-levels" aria-label="成熟度分级">{detail.maturity.levels.map(level=><span key={level.id} className={level.id===detail.maturity.level?'is-current':''} title={level.criterion}>{level.id} {level.title}</span>)}</div>
+     {!!detail.maturity.scenarios.length&&<><h4>已有考题依据</h4><ul>{detail.maturity.scenarios.map((scenario,index)=><li key={scenario.path+':'+scenario.line+':'+index}><p>{scenario.scope}</p><a href={scenario.url} target="_blank" rel="noreferrer">{scenario.path} · 第 {scenario.line} 行 ↗</a></li>)}</ul></>}
+     <h4>还缺什么</h4><ul>{detail.maturity.gaps.map((gap,index)=><li key={index}>{gap}</li>)}</ul>
+     <p><strong>下一步：</strong>{detail.maturity.nextStep}</p>
+     <p className="ai-maturity-footnote">{detail.maturity.latestVerification}<br/>{detail.maturity.businessStatus}<br/>依据：《{detail.maturity.framework.title}》{detail.maturity.framework.version}，第 {detail.maturity.framework.slide} 页。评估记录：{detail.maturity.assessedAt.slice(0,10)}。</p>
+    </section>
     <details className="ai-rule-evidence"><summary>查看来源文件、行号和版本（{detail.sourceCount} 处）</summary>
      <p>以下链接固定在来源版本 <code>{detail.snapshot.sha}</code>，不是会随 main 更新的浮动页面。</p>
      {detail.sources.map(renderSource)}

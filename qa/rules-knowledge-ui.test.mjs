@@ -33,6 +33,14 @@ test('rules list selects business details and sources, and filtering/searching s
   return ruleDetails(parsed.pathname.split('/').at(-1));};
  const h=harness('RulesKnowledge.tsx','RulesKnowledge',api);await h.flush();
  assert.match(h.text(),/一句话规则/);assert.match(h.text(),/业务说明/);assert.match(h.text(),/规则源头/);
+ const maturity=h.find(node=>node.props['aria-label']==='规则成熟度现状');
+ assert.match(text(maturity),/成熟度现状/);assert.match(text(maturity),/候选/);assert.match(text(maturity),/还缺什么/);
+ assert.match(text(maturity),/本轮未重跑/);assert.match(text(maturity),/第 5 页/);
+ assert.ok(h.all().some(node=>node.type==='span'&&node.props.className?.includes('ai-maturity-badge')));
+ h.find(node=>node.type==='button'&&text(node).includes('需求的处理先后由所选排序方式决定')).props.onClick();await h.flush();
+ const definitionOnly=h.find(node=>node.props['aria-label']==='规则成熟度现状');
+ assert.match(text(definitionOnly),/L1 候选/);assert.match(text(definitionOnly),/尚未关联/);
+ assert.ok(!text(definitionOnly).includes('已有考题依据'));
  assert.ok(!h.all().some(node=>node.type==='label'&&text(node).startsWith('条目类型')));
  assert.ok(!h.all().some(node=>node.type==='button'&&/^\d+\. CP\d/.test(text(node))));
  const algorithmTab=h.find(node=>node.type==='button'&&text(node).includes('以准时交付为目标时'));
