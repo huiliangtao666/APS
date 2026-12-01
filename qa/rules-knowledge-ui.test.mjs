@@ -35,6 +35,9 @@ test('rules list selects business details and sources, and filtering/searching s
  assert.match(h.text(),/一句话规则/);assert.match(h.text(),/业务说明/);assert.match(h.text(),/规则源头/);
  assert.ok(!h.all().some(node=>node.type==='label'&&text(node).startsWith('条目类型')));
  assert.ok(!h.all().some(node=>node.type==='button'&&/^\d+\. CP\d/.test(text(node))));
+ const algorithmTab=h.find(node=>node.type==='button'&&text(node).includes('以准时交付为目标时'));
+ assert.ok(Number(text(algorithmTab).split('.')[0])<=20);algorithmTab.props.onClick();await h.flush();
+ assert.match(h.text(),/未排也不会从考核范围里消失/);assert.match(h.text(),/10笔需求中排入8笔/);
  const tab=h.find(node=>node.type==='button'&&text(node).includes('按最早交期排程'));tab.props.onClick();await h.flush();
  assert.match(h.text(),/到货日相同的需求/);assert.ok(h.all().some(node=>node.type==='a'&&node.props.href.includes('/blob/')));
  assert.ok(h.all().some(node=>node.type==='summary'&&text(node).includes('归并前的原始记录')));

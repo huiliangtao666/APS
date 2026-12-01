@@ -198,6 +198,14 @@ const logic=[
  ['assistant','AI 调整保护未授权移动的已排任务','未允许移动其他已排任务时，助手对受保护任务和交付结果作签名比较；候选不满足保护时保留原计划。','server/workbook-assistant-plan.mjs',"if(!job.allowMove"],
  ['assistant','AI 调整需要独立复核及版本一致','助手候选需覆盖检查和独立复核；保存前还检查原运行及当前结果没有变化。','server/workbook-assistant-plan.mjs','export async function executeAssistantPlan'],
  ['strategy','多轮补空档保留保护对象','补空档规则以已有排程、保护需求和本轮预算试排，并记录新增、掉出、延后和移动等影响。','server/workbook-rule-multiround.mjs','export async function runWorkbookGapFillRule'],
+ ['strategy','最低排入缺口先于目标评分比较','目标模式先比较最低排入笔数还差多少，缺口相同时才比较目标得分。最低笔数不是普通加权项。','server/workbook-optimization.mjs','const aShortfall ='],
+ ['strategy','优先级模式先比较未排重量再比较未排笔数','未选择单目标或加权目标时，依次比较未排重量、未排笔数，再按所选交期、清洗、稳定性次序比较；较早指标不同就不再用后面指标抵消。','server/workbook-optimization.mjs',"for (const field of ['unplannedKg', 'unplanned',"],
+ ['strategy','准时目标同时计入未排和迟交需求','准时损失等于总需求笔数减去准时排入笔数，因此未排和已经排入但迟交的需求都计入损失。','server/workbook-optimization.mjs','onTime: (m, count) =>'],
+ ['strategy','加权评分按明确单位及需求总笔数折算','权重为0至100的整数且合计100；损失包含笔数、迟交天数以及由清洗分钟换算的小时数，最后按需求总笔数折算，不是把各指标自动转成同一百分比。','server/workbook-optimization.mjs','export function optimizationScore'],
+ ['strategy','计划变动按业务任务与实际安排识别','变动比较使用订单、产品、路线工序及需求归属，核对时间、设备、班组、数量和工装；不以生成的任务编号是否变化判断稳定性，拆批数量差异也计入。','server/workbook-optimization.mjs','function taskChanges'],
+ ['strategy','搜索初始方案必须先通过检查','搜索先试算冻结输入的初始顺序，初始方案未通过检查时返回初始方案无效，不继续邻域搜索；不足两笔需求时保留初始方案并注明没有可交换邻域。','server/workbook-optimization-search.mjs','let current=evaluate(initialOrder);'],
+ ['strategy','搜索最终返回已评价候选中的最好方案','搜索把当前探索位置与已发现的最好方案分开维护；退火暂时接受较差候选不覆盖最好记录，结束时交回最好记录，未宣称未搜索空间中的全局最优。','server/workbook-optimization-search.mjs','const checkpoint = candidate =>'],
+ ['strategy','算法不能更改冻结需求来改善指标','独立核对需求身份、产品、数量、状态、到货及迟交口径和汇总；漏单、重复、改量或修改交期形成的假改善会被拒绝。','server/workbook-optimization.mjs','export function optimizationCoverageIssues'],
 ];
 for(const [category,title,description,file,anchor] of logic)add('logic',category,title,description,[description,'此项归纳指定实现的位置，不替代其他版本或模块的不同口径。'],[source(file,anchor)],{tags:description.includes('先到期')||anchor.includes('FEFO')?['FEFO','先到期先用']:[]});
 

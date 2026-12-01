@@ -41,6 +41,21 @@ test('business rules combine complete source observations without replacing them
  assert.ok(listRules({q:ruleInventory.entries[0].id}).items.length,'original record IDs remain searchable');
 });
 
+test('additional algorithm business summaries are discoverable among the first twenty rules with exact sources',()=>{
+ const added=buildBusinessRules(ruleInventory).entries.filter(entry=>entry.key.startsWith('algorithm-'));
+ assert.ok(added.length>=6);
+ const firstTwenty=new Set(listRules({limit:20}).items.map(entry=>entry.id));
+ for(const entry of added){
+  assert.ok(firstTwenty.has(entry.id),entry.title+' must be visible in the first twenty');
+  assert.equal(entry.category,'strategy');assert.ok(entry.example&&entry.details.length>=2);
+  assert.ok(entry.sources.some(source=>/workbook-optimization(?:-search)?\.mjs$/.test(source.path)));
+  assert.ok(entry.observations.some(observation=>observation.kind==='logic'));
+ }
+ const stability=added.find(entry=>entry.key==='algorithm-stability');
+ assert.ok(listRules({q:'任务编号'}).items.some(entry=>entry.id===stability.id));
+ const onTime=added.find(entry=>entry.key==='algorithm-on-time');assert.match(onTime.details.join(''),/未排也不会/);
+});
+
 test('each business entry points to an existing exact source snapshot and a real source line',()=>{
  const files=new Map();
  for(const entry of ruleInventory.entries){
