@@ -4,7 +4,8 @@ import {createHash,createHmac,randomBytes,randomUUID,timingSafeEqual} from 'node
 import {praetorActor,readPraetorIdentityConfig,requireHuman} from '@praetor/lite-app-server';
 import {openStore,subjectKey} from './auth/store.mjs';
 import {isTrustedWrite} from './write-request.mjs';
-import {workbookDateLabel,assistantInstruction,assistantReply} from './workbook-assistant-contract.mjs';
+import {workbookDateLabel,assistantInstruction,assistantPacket,assistantReply} from './workbook-assistant-contract.mjs';
+import {prepareAssistantContext,assistantWorkspaceFile} from './workbook-assistant-context.mjs';
 import {assistantExecutionPlan,assistantPlanProtection} from './workbook-assistant-plan.mjs';
 import {createWorkbookQueryReader,workbookQueryBoundContext} from './workbook-query-report-context.mjs';
 import {demandDeliveryEvidence,demandDeliveryExplanation} from './workbook-delivery-summary.mjs';
@@ -100,7 +101,7 @@ function assistantWorkers(env){
  return workers;
 }
 
-export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,authorize,runPlan}){
+export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,authorize,runPlan,workspaceRoot='/workspace'}){
  const dir=path.join(dataDir,'aps-assistant'),listeners=new Map();
  let workers=new Map();
  try{workers=assistantWorkers(env);}catch{/* Surface invalid configuration through status. */}
@@ -313,7 +314,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   if(current.code==='WORKSPACE_REPLY_INCOMPLETE')return current;
   return save({...fetched,status:'unconfirmed',code:'WORKSPACE_REPLY_INCOMPLETE'});
  }
- async function dispatch(job,worker,prompt,images){
+ async function dispatch(job,worker,prompt,files){
   let dispatchInfo;
   const started=performance.now();
   const timing=()=>({at:time(),durationMs:Math.round(performance.now()-started)});
@@ -322,10 +323,10 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
     returnTo:{workspaceId:worker.returnWorkspace,path:assistantCallbackPath}};
    const headers={Authorization:'Bearer '+worker.secret};
    let body;
-   if(images.length){
+   if(files.length){
     body=new FormData();
     for(const [field,value] of Object.entries(fields))body.set(field,typeof value==='string'?value:JSON.stringify(value));
-    for(const image of images)body.append('files',new Blob([image.bytes],{type:image.type}),image.name);
+    for(const file of files)body.append('files',new Blob([file.bytes],{type:file.type}),file.name);
    }else{
     headers['Content-Type']='application/json';
     body=JSON.stringify(fields);
@@ -489,14 +490,28 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
      createdAt:confirmedAt,sessionId:scope.id,localExecution:true},proposal.reply);
     return res.status(202).json(visible(executing));
    }
-   const prompt=assistantInstruction({mode:workMode,text:proposal?.text||question,context:payloadContext(v,proposal?.text||text,targets,{plan:['plan','direct-plan'].includes(workMode)}),targets,allowMove,imageFiles,
-    approved:confirmedAt?{id,confirmedAt,...(proposal?{proposalId:proposal.id,reply:proposal.reply}:{}),
+   const referenceTo=file=>assistantWorkspaceFile({workspaceRoot,worker,file});
+   const savedRun=referenceTo(path.join(dataDir,'workbooks','state.json'));
+   const frozenInput=v.run.inputRef&&referenceTo(path.join(dataDir,'workbooks',v.run.inputRef));
+   const local=savedRun&&frozenInput;
+   const contextData=local?{runId:v.run.id,version:v.run.version,dataset:v.run.datasetId,
+    sources:{savedRun:{...savedRun,runId:v.run.id,inputHash:v.run.inputHash,resultHash:v.run.resultHash},frozenInput:{...frozenInput,compression:'gzip'}}}
+    :payloadContext(v,proposal?.text||text,targets,{plan:['plan','direct-plan'].includes(workMode)});
+   const previous=history.filter(j=>j.status==='completed').slice(-6).map(j=>{
+    const reference=local&&referenceTo(file(j.id));
+    return reference?{reference}:{question:j.text,summary:j.reply?.summary,targets:j.targets,recommendations:j.reply?.recommendations};
+   });
+   const proposalRef=local&&proposal&&referenceTo(file(proposal.id));
+   const packet=assistantPacket({mode:workMode,text:proposal?.text||question,context:contextData,targets,allowMove,imageFiles,
+    approved:confirmedAt?{id,confirmedAt,...(proposal?{proposalId:proposal.id,...(proposalRef?{proposalRef}:{reply:proposal.reply})}:{}),
      ...(direct||textApproval?{source:'message',confirmationText:text}:{source:'button'})}:undefined,
-    workspaceId:worker.workspace,sessionId:scope.id,history:history.filter(j=>j.status==='completed').slice(-6).map(j=>({question:j.text,summary:j.reply?.summary,targets:j.targets,recommendations:j.reply?.recommendations}))});
+    workspaceId:worker.workspace,sessionId:scope.id,history:previous});
+   const document=prepareAssistantContext({dataDir,workspaceRoot,worker,requestId:id,packet});
+   const prompt=assistantInstruction({mode:workMode,text:packet.question,contextRef:document.reference,allowMove,imageFiles,workspaceId:worker.workspace,sessionId:scope.id});
    if(Buffer.byteLength(prompt)>32*1024)throw problem(422,'ASSISTANT_INPUT_TOO_LARGE','问题和相关资料较多，请缩短本次问题。');
    const job=save({id,workspaceId:worker.workspace,requestFingerprint,sessionId:scope.id,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,proposalId:proposal?.id,approvalId:confirmedAt?id:undefined,confirmedAt,
-    text:mode==='apply'?'确认执行本条规则建议':question,imageFiles,imageFingerprint,createdAt:time(),status:'submitting'});
-   res.status(202).json(visible(await dispatch(job,worker,prompt,images)));
+    text:mode==='apply'?'确认执行本条规则建议':question,imageFiles,imageFingerprint,contextRef:document.reference,createdAt:time(),status:'submitting'});
+   res.status(202).json(visible(await dispatch(job,worker,prompt,[...(document.attachment?[document.attachment]:[]),...images])));
   }));
  }
  const callback=api(async(req,res)=>{

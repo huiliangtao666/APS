@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {createHmac,randomUUID} from 'node:crypto';
+import {createHmac,createHash,randomUUID} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {Worker} from 'node:worker_threads';
 import express from 'express';
@@ -98,9 +98,13 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  fs.writeFileSync(path.join(db,ref),gzipSync(JSON.stringify(d)));
  fs.writeFileSync(path.join(db,'state.json'),JSON.stringify({datasets:[{id:d.id,versions:[{id:d.id,version:d.version,ref}]}],
   previews:[],records:[],runs:[{id:runId,datasetId:d.id,version:d.version,inputRef:ref,inputHash,resultHash,status:plan.status,selection,result:plan}]}));
- const calls=[],uploadFiles=[],workerResults=new Map(),workerOrders=[],workerDestinations=[];
+ const calls=[],uploadFiles=[],workerResults=new Map(),workerOrders=[],workerDestinations=[],packets=new Map();
+ const dispatchedPacket=call=>packets.get(call.correlationId);
+ const readReference=reference=>JSON.parse(fs.readFileSync(path.join(dir,reference.path)));
+ const referencedRun=packet=>readReference(packet.context.sources.savedRun).runs.find(run=>run.id===packet.context.runId);
+ const referencedHistory=packet=>packet.previous.map(item=>readReference(item.reference));
  let failDispatch=false,loseReceipt=false,timeoutDispatch=false,beforeWorkerReceipt;
- const assistant=createWorkbookAssistant({dataDir:dir,env:{APS_DIALOG_WORKSPACE_ID:'APS-Test2',APS_DIALOG_RETURN_WORKSPACE_ID:'APS-Test2',APS_DIALOG_API_KEY:'fixture-secret',
+ const assistant=createWorkbookAssistant({dataDir:dir,workspaceRoot:dir,env:{APS_DIALOG_WORKSPACE_ID:'APS-Test2',APS_DIALOG_RETURN_WORKSPACE_ID:'APS-Test2',APS_DIALOG_API_KEY:'fixture-secret',
   PRAETOR_WORKSPACE_ID:'APS-Test2',APS_DIALOG_TARGET_PREFIXES:'APS_DIALOG_DEV,APS_DIALOG_QA',
   APS_DIALOG_DEV_WORKSPACE_ID:'APS-Dev',APS_DIALOG_DEV_API_KEY:'fixture-dev-secret',APS_DIALOG_DEV_RETURN_WORKSPACE_ID:'APS-Test2',
   APS_DIALOG_QA_WORKSPACE_ID:'APS-QA',APS_DIALOG_QA_API_KEY:'fixture-qa-secret',APS_DIALOG_QA_RETURN_WORKSPACE_ID:'wrong-caller',
@@ -120,13 +124,34 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
     return result?Response.json(result):new Response(null,{status:404});
    }
    assert.equal(url,runsUrl);
-   let body;
+   let body;const attachedContexts=new Map();
    if(options.body instanceof FormData){
     assert.equal(options.headers['Content-Type'],undefined);
     const form=options.body;
     body={correlationId:form.get('correlationId'),callbackSecret:form.get('callbackSecret'),prompt:form.get('prompt'),returnTo:JSON.parse(form.get('returnTo'))};
-    for(const file of form.getAll('files'))uploadFiles.push({name:file.name,type:file.type,data:Buffer.from(await file.arrayBuffer()).toString('base64')});
+    for(const file of form.getAll('files')){
+     const bytes=Buffer.from(await file.arrayBuffer());
+     if(file.type==='application/json')attachedContexts.set(file.name,bytes);
+     else uploadFiles.push({name:file.name,type:file.type,data:bytes.toString('base64')});
+    }
    }else body=JSON.parse(options.body);
+   const envelope=JSON.parse(body.prompt.split('\n').at(-1)),reference=envelope.contextRef;
+   assert.equal(reference.kind,workspace==='APS-Test2'?'workspace-file':'attachment');
+   assert.ok(!('context' in envelope)&&!('previous' in envelope)&&!('targets' in envelope)&&!('approved' in envelope));
+   const bytes=reference.kind==='workspace-file'?fs.readFileSync(path.join(dir,reference.path)):attachedContexts.get(reference.fileName);
+   assert.ok(bytes,'the receiving worker can retrieve its document');
+   assert.equal(createHash('sha256').update(bytes).digest('hex'),reference.sha256);
+   assert.equal(bytes.length,reference.bytes);
+   const packet=JSON.parse(bytes);assert.equal(packet.requestId,body.correlationId);
+   if(reference.kind==='workspace-file'){
+    assert.ok(packet.context.sources.savedRun&&packet.context.sources.frozenInput);
+    assert.equal(packet.context.adjustmentScope,undefined);
+    assert.equal(packet.context.demands,undefined);
+    assert.equal(packet.context.tasks,undefined);
+    const source=referencedRun(packet);assert.equal(source.resultHash,packet.context.sources.savedRun.resultHash);
+    assert.ok(fs.existsSync(path.join(dir,packet.context.sources.frozenInput.path)));
+   }
+   packets.set(body.correlationId,packet);
    calls.push(body);
    workerDestinations.push(workspace);
    assert.equal(body.returnTo.path,assistantCallbackPath);assert.equal(body.returnTo.workspaceId,'APS-Test2');
@@ -220,10 +245,10 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  const otherArchive=await (await request(at+'/conversations',{headers:{'x-test-user':'other'}})).json();
  assert.deepEqual(otherArchive.items,[]);
  const resources=await submit('consult','为什么这样安排 N1？设备、工装和班组是否满足约束？');
- const evidence=JSON.parse(calls.at(-1).prompt.split('\n').at(-1)).context;
- assert.equal(evidence.independentCheck.status,'pass');
- assert.ok(evidence.independentCheck.scope.includes('设备/人员/工装有限占用'));
- assert.ok(evidence.tasks.some(t=>t.demandIds.includes('N1')&&t.machine==='EQ1'&&t.crew==='CREW'&&Array.isArray(t.tools)));
+ const evidence=referencedRun(dispatchedPacket(calls.at(-1))).result;
+ assert.equal(evidence.verification.status,'pass');
+ assert.ok(evidence.verification.scope.includes('设备/人员/工装有限占用'));
+ assert.ok(evidence.tasks.some(t=>(t.demandIds||[t.orderId]).includes('N1')&&t.machine==='EQ1'&&t.crew==='CREW'&&Array.isArray(t.tools)));
  await callback(resources.job,{state:'answer',summary:'N1 由 EQ1 和 CREW 完成，独立占用校验通过。',findings:['此工序不要求实体工装。']},
   {stats:{done:{durationMs:17567,creditsUsed:0.25,model:'sk_PRIVATE_NOT_A_MODEL'}}});
  const resourceReply=(await history()).find(turn=>turn.id===resources.job.id);
@@ -238,7 +263,8 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  await callback(proposal.job,{state:'proposal',summary:'建议合并相同产品批次，先比对清洗次数。',recommendations:['以冻结计划对照。']});
  assert.equal((await post({id:randomUUID(),mode:'apply',proposalId:proposal.job.id},'other')).status,403);
  const confirmed=await submit('apply','',{proposalId:proposal.job.id});
- assert.match(calls.at(-1).prompt,/建议合并相同产品批次/);
+ assert.doesNotMatch(calls.at(-1).prompt,/建议合并相同产品批次/);
+ assert.match(readReference(dispatchedPacket(calls.at(-1)).approved.proposalRef).reply.summary,/建议合并相同产品批次/);
  assert.equal((await post({id:randomUUID(),mode:'apply',proposalId:proposal.job.id})).status,409);
  await callback(confirmed.job,{state:'applied',summary:'已修改演示规则并验证。'});
  assert.equal((await history()).at(-1).reply.state,'applied');
@@ -252,10 +278,10 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.equal(unknown.status,422);
  assert.equal((await unknown.json()).error,'ASSISTANT_DEMAND_UNRESOLVED');
  const broadQuestion=await submit('plan','尽量多拍几个，先帮我分析一下');
- const broadPacket=JSON.parse(calls.at(-1).prompt.split('\n').at(-1));
+ const broadPacket=dispatchedPacket(calls.at(-1));
  assert.deepEqual(broadQuestion.job.targets,[]);
- assert.deepEqual(broadPacket.context.adjustmentScope.unplannedDemandIds,targetIds);
- assert.ok(broadPacket.context.demands.some(demand=>demand.id==='N2'&&demand.reason));
+ assert.deepEqual(referencedRun(broadPacket).result.demandResults.filter(demand=>demand.status!=='scheduled').map(demand=>demand.id),targetIds);
+ assert.doesNotMatch(calls.at(-1).prompt,/"N2"|"N4"/);
  await callback(broadQuestion.job,{state:'answer',summary:'可以先比较未排需求的资源与交期，是否允许移动已排任务？',recommendations:['先核对资源限制，再确定优先范围。']});
  assert.equal((await waitForReply(broadQuestion.job)).reply.state,'answer');
  const vagueImmediate=await submit('plan','请立即调整当前排程，尽量多排几个');
@@ -271,8 +297,8 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.equal((await waitForReply(expandedChoice.job)).reply.state,'blocked');
  assert.equal(JSON.parse(fs.readFileSync(path.join(db,'state.json'),'utf8')).runs.length,1);
  const requestPlan=await submit('plan','那可以改动其他任务，尽量多排几个，给出具体方案',{allowMove:true});
- const discussionPacket=JSON.parse(calls.at(-1).prompt.split('\n').at(-1));
- assert.ok(discussionPacket.previous.some(line=>line.question.includes('尽量多拍几个')&&line.recommendations?.length));
+ const discussionPacket=dispatchedPacket(calls.at(-1));
+ assert.ok(referencedHistory(discussionPacket).some(line=>line.text.includes('尽量多拍几个')&&line.reply.recommendations?.length));
  const proposalBody={id:randomUUID(),mode:'apply-plan',proposalId:requestPlan.job.id};
  assert.equal((await post(proposalBody)).status,409);
  const specification={priorityDemandIds:['N4','N2'],keepDeliveryDemandIds:[]};
@@ -402,9 +428,9 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.ok(nextHistory.turns.some(turn=>turn.id===done.id&&turn.sourceRunId===runId));
  assert.deepEqual(await history('other'),[]);
  const openQuestion=await submit('plan','怎样改善今天的未排需求？');
- const followUp=JSON.parse(calls.at(-1).prompt.split('\n').at(-1));
+ const followUp=dispatchedPacket(calls.at(-1));
  assert.equal(followUp.sessionId,originalSession);
- assert.ok(followUp.previous.some(line=>line.summary==='已读截图。'));
+ assert.ok(referencedHistory(followUp).some(line=>line.reply.summary==='已读截图。'));
  assert.deepEqual(openQuestion.job.targets,[]);
  await callback(openQuestion.job,{state:'answer',summary:'先讨论资源和交期，明确调整目标后再提出方案。'});
  assert.equal((await waitForReply(openQuestion.job)).reply.state,'answer');
@@ -441,11 +467,11 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.equal(typing.job.proposalId,naturalRule.job.id);
  assert.equal(typing.job.text,'执行处理建议');
  assert.equal(calls.length,beforeTextApproval+1);
- const rulePacket=JSON.parse(calls.at(-1).prompt.split('\n').at(-1));
+ const rulePacket=dispatchedPacket(calls.at(-1));
  assert.equal(rulePacket.mode,'apply');
  assert.equal(rulePacket.approved.source,'message');
  assert.equal(rulePacket.approved.confirmationText,'执行处理建议');
- assert.deepEqual(rulePacket.approved.reply,ruleSuggestion);
+ assert.deepEqual(readReference(rulePacket.approved.proposalRef).reply,ruleSuggestion);
  assert.deepEqual(rulePacket.imageFiles,['screenshot-1.png']);
  assert.equal((await post(typing.requestBody)).status,200);
  assert.equal((await post({...typing.requestBody,id:randomUUID()})).status,409);
@@ -494,7 +520,7 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  const dev=await submit('consult','由开发工作区核对计划',{workspaceId:'APS-Dev'});
  assert.equal(dev.job.workspaceId,'APS-Dev');
  assert.equal(workerDestinations.at(-1),'APS-Dev');
- const sentDev=calls.at(-1),devPacket=JSON.parse(sentDev.prompt.split('\n').at(-1));
+ const sentDev=calls.at(-1),devPacket=dispatchedPacket(sentDev);
  assert.equal(devPacket.sessionId,devBefore.sessionId);
  assert.equal(devPacket.workspaceId,'APS-Dev');
  assert.deepEqual(devPacket.previous,[]);
