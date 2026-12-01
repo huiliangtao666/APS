@@ -304,8 +304,10 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
     void Promise.resolve().then(()=>runPlan(workbook,{...preview,allowMove:true,executionPlan},preview.reply,{previewOnly:true})).then(outcome=>{
      const fresh=read(job.id);if(fresh?.status!=='calculating'||fresh.executionPhase!=='preview')return;
      const planTrial=outcome.planTrial||{status:'blocked',summary:outcome.summary,findings:outcome.findings};
-     save({...fresh,status:'completed',executionPhase:undefined,previewCandidate:outcome.candidate,
-      reply:{...fresh.reply,planTrial},replyStats:{...fresh.replyStats,executionMs:Math.max(0,Date.now()-Date.parse(fresh.executionStartedAt))}});
+     save({...fresh,status:'completed',executionPhase:undefined,previewCandidate:outcome.candidate,workspaceReply:reply,
+      reply:{...fresh.reply,summary:outcome.state==='preview'?'规则提案已形成，并已完成客户等级优先的实际试排。':'规则提案已保留；'+planTrial.summary,
+       recommendations:['审阅具体规则变更后，可以确认更新规则库。',...(planTrial.status==='passed'?['查看各等级收益和代价后，可以直接采用已算出的试排结果。']:[])],planTrial},
+      replyStats:{...fresh.replyStats,executionMs:Math.max(0,Date.now()-Date.parse(fresh.executionStartedAt))}});
     }).catch(()=>{
      const fresh=read(job.id);if(fresh?.status==='calculating')save({...fresh,status:'completed',executionPhase:undefined,
       reply:{...fresh.reply,planTrial:{status:'blocked',summary:'实际试排未完成，原计划和规则库均未修改。'}}});

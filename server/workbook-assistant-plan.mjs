@@ -132,7 +132,8 @@ export async function executeAssistantPlan(ctx,job,reply,{previewOnly=false}={})
  }
  if(previewOnly)return {state:'preview',summary:comparison?.improvement<0?'试排降低了较高等级的覆盖，不建议采用。':'已按客户等级完成实际试排和独立校验。',
   findings:['本次按等级和同等级交期顺序尝试，不代表已经证明全局最优。'],recommendations:[],candidate,
-  planTrial:{status:comparison?.improvement<0?'not-improved':'passed',summary:'已试排并独立校验；原计划尚未更新。',comparison,
+  planTrial:{status:comparison?.improvement<0?'not-improved':'passed',summary:comparison?.improvement<0?
+   '已实际试排，但较高等级需求的覆盖下降，因此保留原计划，不提供采用操作。':'已试排并独立校验；原计划尚未更新。',comparison,
    changedTasks:optimizationMetrics(candidate,plan).changedTasks,
    bottlenecks:[...blockers].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([reason,count])=>({reason,count}))}};
  if(comparison?.improvement<0)return block('候选降低了较高等级的需求覆盖，已保留原计划。');
