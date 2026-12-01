@@ -109,6 +109,12 @@ test('mixed rule request runs the real solver, reports partial grade coverage, a
  assert.equal(fs.existsSync(rulesFile),true);assert.deepEqual(fs.readFileSync(f.stateFile),f.before);
  const appliedResponse=await f.post({id:randomUUID(),mode:'apply-plan',proposalId:id});assert.equal(appliedResponse.status,202,JSON.stringify(await appliedResponse.clone().json()));
  const applied=await f.wait((await appliedResponse.json()).id);assert.equal(applied.reply.state,'updated',JSON.stringify(applied));
+ assert.equal(applied.text,'采用建议的试排结果，更新当前计划。');
+ const approvalFile=path.join(f.dir,'aps-assistant',applied.id+'.json'),approvalRecord=JSON.parse(fs.readFileSync(approvalFile));
+ assert.deepEqual(approvalRecord.targets,['N2','N3','N1']);
+ approvalRecord.text='确认调整排程 · N2、N3、N1';fs.writeFileSync(approvalFile,JSON.stringify(approvalRecord));
+ assert.equal((await f.history()).find(turn=>turn.id===applied.id).text,'采用建议的试排结果，更新当前计划。');
+ assert.equal(JSON.parse(fs.readFileSync(approvalFile)).text,approvalRecord.text,'legacy history is projected without rewriting the audit record');
  assert.equal(f.calls.length,2,'adopting a computed candidate must not call the LLM again');
  assert.equal(f.orders.length,1,'reuse the exact independently verified preview, rather than solving again');
  const state=JSON.parse(fs.readFileSync(f.stateFile,'utf8'));assert.equal(state.runs.length,2);

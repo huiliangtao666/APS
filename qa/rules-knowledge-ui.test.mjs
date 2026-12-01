@@ -38,10 +38,12 @@ test('rules list selects business details and sources, and filtering/searching s
  const maturity=h.find(node=>node.props['aria-label']==='规则成熟度现状');
  assert.match(text(maturity),/成熟度现状/);assert.match(text(maturity),/候选/);assert.match(text(maturity),/还缺什么/);
  assert.match(text(maturity),/本轮未重跑/);assert.match(text(maturity),/第 5 页/);
- assert.ok(h.all().some(node=>node.type==='span'&&node.props.className?.includes('ai-maturity-badge')));
+ const badges=h.all().filter(node=>node.type==='span'&&node.props.className?.includes('ai-maturity-badge'));
+ assert.ok(badges.length);assert.ok(badges.every(node=>/^L[0-3]$/.test(text(node))));
+ const levels=h.find(node=>node.props['aria-label']==='成熟度分级');assert.equal(text(levels),'L0L1L2L3');
  h.find(node=>node.type==='button'&&text(node).includes('需求的处理先后由所选排序方式决定')).props.onClick();await h.flush();
  const definitionOnly=h.find(node=>node.props['aria-label']==='规则成熟度现状');
- assert.match(text(definitionOnly),/L1 候选/);assert.match(text(definitionOnly),/尚未关联/);
+ assert.equal(text(h.find(node=>node.type==='span'&&node.props.className?.includes('ai-maturity-badge')&&text(node)==='L1')),'L1');assert.match(text(definitionOnly),/尚未关联/);
  assert.ok(!text(definitionOnly).includes('已有考题依据'));
  assert.ok(!h.all().some(node=>node.type==='label'&&text(node).startsWith('条目类型')));
  assert.ok(!h.all().some(node=>node.type==='button'&&/^\d+\. CP\d/.test(text(node))));

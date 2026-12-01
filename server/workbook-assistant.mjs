@@ -134,7 +134,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   catch(error){if(error.code!=='ENOENT')throw error;}
  }
  const visible=({id,workspaceId,mode,status,createdAt,updatedAt,text,identity,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove,targets,imageFiles,dispatchInfo,callbackInfo,resultRecovery,replyStats,localExecution,executionPhase})=>
-  ({id,workspaceId:workspaceId||legacyWorkspace,mode,status,createdAt,updatedAt,text,sourceRunId:identity.runId,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove:mode==='plan'?allowMove:undefined,
+  ({id,workspaceId:workspaceId||legacyWorkspace,mode,status,createdAt,updatedAt,text:mode==='apply-plan'&&proposalId&&/^确认调整排程\s*·/.test(text)?'采用建议的试排结果，更新当前计划。':text,sourceRunId:identity.runId,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove:mode==='plan'?allowMove:undefined,
    targets:mode==='plan'||mode==='direct-plan'?targets:undefined,imageFiles,dispatchInfo,callbackInfo,recoveredAt:resultRecovery?.at,
    localExecution,executionPhase,replyStats:replyStats??(reply?runStatistics({completedAt:resultRecovery?.completedAt},createdAt,callbackInfo?.at):undefined)});
  function save(job){
@@ -555,7 +555,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const confirmedAt=proposal||direct?time():undefined;
    if(planConfirmation){
     const executing=startExecution({id,workspaceId:worker.workspace,requestFingerprint,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,
-     proposalId:proposal.id,approvalId:id,confirmedAt,text:textApproval?question:'确认调整排程 · '+targets.join('、'),imageFiles,imageFingerprint,
+     proposalId:proposal.id,approvalId:id,confirmedAt,text:textApproval?question:proposal.reply?.planTrial?'采用建议的试排结果，更新当前计划。':'请按建议调整当前计划。',imageFiles,imageFingerprint,
      createdAt:confirmedAt,sessionId:scope.id,localExecution:true},proposal.reply);
     return res.status(202).json(visible(executing));
    }

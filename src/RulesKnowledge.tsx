@@ -54,7 +54,7 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
    {listError&&<p role="alert">{listError} <button type="button" onClick={()=>retry(n=>n+1)}>重试</button></p>}
    <p role="status">{loading?'正在读取业务规则…':`找到 ${listing?.total||0} 条 / 共 ${listing?.snapshot.ruleCount||0} 条业务规则`}</p>
    <div className="ai-record-list" aria-busy={loading}>{!loading&&listing?.items.map(item=><button key={item.id} type="button" aria-pressed={selection===item.id} onClick={()=>setSelection(item.id)}>
-    <strong>{item.number}. {item.title}</strong><span className="ai-rule-list-meta"><small>{label(listing.groups,item.category)}</small><span className={'ai-maturity-badge is-'+item.maturity.level.toLowerCase()} title="依据PPT进行的AI初评，候选不代表业务已确认或本次验证通过。">{item.maturity.label}</span></span>
+    <strong>{item.number}. {item.title}</strong><span className="ai-rule-list-meta"><small>{label(listing.groups,item.category)}</small><span className={'ai-maturity-badge is-'+item.maturity.level.toLowerCase()} title="依据PPT进行的AI初评，候选不代表业务已确认或本次验证通过。">{item.maturity.level}</span></span>
    </button>)}</div>
    {!loading&&!listError&&!listing?.items.length&&<p>未找到匹配规则，可调整关键词或筛选条件。</p>}
    {listing&&<div className="ai-rules-pagination"><button type="button" disabled={loading||listing.page<=1} onClick={()=>setPage(listing.page-1)}>上一页</button><span>{listing.page} / {listing.pages}</span><button type="button" disabled={loading||listing.page>=listing.pages} onClick={()=>setPage(listing.page+1)}>下一页</button></div>}
@@ -78,10 +78,10 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
      {!!detail.revisions?.length&&<details><summary>查看此前规则文字（{detail.revisions.length} 版）</summary>{detail.revisions.map((version,index)=><section key={index}><h4>{version.title}</h4>{version.description.map((line,i)=><p key={i}>{line}</p>)}</section>)}</details>}
     </section>}
     <section className="ai-rule-maturity" aria-label="规则成熟度现状">
-     <div className="ai-rule-maturity-heading"><h3>成熟度现状</h3><span className={'ai-maturity-badge is-'+detail.maturity.level.toLowerCase()}>{detail.maturity.label}</span><small>AI 初评 · {detail.maturity.confirmation}</small></div>
+     <div className="ai-rule-maturity-heading"><h3>成熟度现状</h3><span className={'ai-maturity-badge is-'+detail.maturity.level.toLowerCase()}>{detail.maturity.level}</span><small>AI 初评 · {detail.maturity.confirmation}</small></div>
      <p>{detail.maturity.summary}</p>
      <p className="ai-maturity-candidate-note">{detail.maturity.provisional?'候选表示已具备相应的准备证据，尚未认定正式达标。':'该版本的文字已由用户确认入库，尚未因此完成工程场景与执行验证。'}成熟度与业务是否生效、最近一次验证是否通过分别判断。</p>
-     <div className="ai-maturity-levels" aria-label="成熟度分级">{detail.maturity.levels.map(level=><span key={level.id} className={level.id===detail.maturity.level?'is-current':''} title={level.criterion}>{level.id} {level.title}</span>)}</div>
+     <div className="ai-maturity-levels" aria-label="成熟度分级">{detail.maturity.levels.map(level=><span key={level.id} className={level.id===detail.maturity.level?'is-current':''} title={level.criterion}>{level.id}</span>)}</div>
      {!!detail.maturity.scenarios.length&&<><h4>已有考题依据</h4><ul>{detail.maturity.scenarios.map((scenario,index)=><li key={scenario.path+':'+scenario.line+':'+index}><p>{scenario.scope}</p><a href={scenario.url} target="_blank" rel="noreferrer">{scenario.path} · 第 {scenario.line} 行 ↗</a></li>)}</ul></>}
      <h4>还缺什么</h4><ul>{detail.maturity.gaps.map((gap,index)=><li key={index}>{gap}</li>)}</ul>
      <p><strong>下一步：</strong>{detail.maturity.nextStep}</p>
