@@ -86,3 +86,9 @@
 .aps-ai-debug-error h3{color:inherit}
 .aps-ai-debug>p+button,.aps-ai-window .aps-ai-view-diagnostics{margin-top:6px}
 @media(max-width:580px){.aps-ai-window{inset:auto 8px 8px;width:auto;height:min(690px,calc(100dvh - 24px));border-radius:10px}}
+/* Business rule proposals remain readable inside the assistant conversation. */
+.aps-ai-rule-proposal { margin: 14px 0; padding: 12px; border: 1px solid #ccdce8; border-radius: 8px; background: #f7faff; line-height: 1.7; }
+.aps-ai-rule-proposal h4 { margin: 0 0 8px; }
+.aps-ai-rule-proposal h5 { font-size: 14px; margin: 0 0 8px; }
+.aps-ai-rule-proposal p { margin: 7px 0; overflow-wrap: anywhere; }
+.aps-ai-rule-change { padding: 12px 0; border-top: 1px solid #dce6ef; }

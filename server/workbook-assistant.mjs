@@ -14,6 +14,7 @@ import {readAssistantImages} from './workbook-assistant-images.mjs';
 import {approvesPreviousPlan,requestsImmediatePlan} from '../src/lib/assistant-plan-intent.ts';
 import {currentWorkbookRuns,workbookPlanId} from './workbook-read-metadata.mjs';
 import {workspaceRoles} from './collaboration-business-content.mjs';
+import {createRulesLibrary} from './rules-library.mjs';
 
 export const assistantCallbackPath='/praetor/agent-result';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -101,7 +102,7 @@ function assistantWorkers(env){
  return workers;
 }
 
-export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,authorize,runPlan,workspaceRoot='/workspace'}){
+export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,authorize,runPlan,workspaceRoot='/workspace',rulesLibrary=createRulesLibrary({dataDir})}){
  const dir=path.join(dataDir,'aps-assistant'),listeners=new Map();
  let workers=new Map();
  try{workers=assistantWorkers(env);}catch{/* Surface invalid configuration through status. */}
@@ -240,6 +241,28 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
  const runUrl=worker=>worker.url+'/api/open/workspaces/'+encodeURIComponent(worker.workspace)+'/runs';
  const callbackKey=job=>job?.workspaceId?createHmac('sha256',signatureSecret).update('aps-assistant:'+job.workspaceId+':'+job.id).digest('hex'):signatureSecret;
  function acceptResult(job,result){
+  if(job.mode==='rule'){
+   try{
+    const ruleImpacts=rulesLibrary.normalizeImpacts(result.ruleImpacts);
+    if(result.state==='proposal')return save({...job,status:'completed',code:undefined,reply:{...result,
+     ruleChanges:rulesLibrary.normalizeChanges(result.ruleChanges,job.rulesRevision),rulesRevision:job.rulesRevision,ruleImpacts}});
+    return save({...job,status:'completed',code:undefined,reply:{...result,ruleImpacts}});
+   }catch(error){return save({...job,status:'completed',code:error.code,reply:{state:'blocked',summary:error.message,
+    findings:result.findings,recommendations:['请继续完善涉及的规则、修改前后内容、适用场景和验收方法；确认前不会调整规则库。']}});}
+  }
+  if(job.mode==='apply'&&result.state==='applied'){
+   try{
+    const proposal=read(job.proposalId),member=store?.member(job.actor);
+    if(!proposal||proposal.mode!=='rule'||proposal.status!=='completed'||proposal.reply?.state!=='proposal'||proposal.actor!==job.actor||
+     jobWorkspace(proposal)!==jobWorkspace(job)||proposal.identity.fingerprint!==job.identity.fingerprint||job.approvalId!==job.id||!job.confirmedAt||
+     job.approvedRole!=='admin'||store&&(member?.status!=='active'||member.role!=='admin'))throw problem(403,'RULE_APPROVAL_REQUIRED','规则确认身份或提案已失效，未修改规则库。');
+    const ruleLibrary=rulesLibrary.applyChanges(proposal.reply,{id:job.id,proposalId:proposal.id,actor:job.actor,role:job.approvedRole,
+     name:job.approvedName,confirmedAt:job.confirmedAt,workspaceId:jobWorkspace(job)});
+    return save({...job,status:'completed',code:undefined,reply:{state:'applied',summary:'已按确认内容更新 '+ruleLibrary.affectedRules.length+' 条规则库记录。',
+     findings:ruleLibrary.affectedRules.map(rule=>(rule.action==='revise'?'修正':rule.action==='variant'?'按场景新增':'新增')+'：'+rule.title),
+     recommendations:['可在 AI 协作工作台 → 项目知识库 → 规则与约束查看；本次未修改排程算法、配置或生产计划。'],ruleLibrary}});
+   }catch(error){return save({...job,status:'completed',code:error.code,reply:{state:'blocked',summary:error.message,findings:[],recommendations:['规则库未更新，请核对最新版本并重新形成提案。']}});}
+  }
   if(job.mode==='plan'&&result.state==='replan'){
    const run=workbook.readRun(job.identity.runId);
    const targets=job.targets?.length?job.targets:result.executionPlan?.priorityDemandIds;
@@ -474,6 +497,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const planConfirmation=workMode==='apply-plan'||!!proposal&&workMode==='direct-plan';
    if(!rights(user,workMode==='direct-plan'?'apply-plan':workMode))
     throw problem(403,'ASSISTANT_ACTION','当前账号无权执行这项操作。');
+   if(workMode==='apply')rulesLibrary.normalizeChanges(proposal.reply.ruleChanges,proposal.reply.rulesRevision);
    if(mode==='plan'||planConfirmation){
     if(scope.current?.id!==v.run.id)throw problem(409,'ASSISTANT_PLAN_CHANGED','当前排程已有更新，请打开更新后的结果再试排。');
     const protection=assistantPlanProtection(workbook,v.run,v.input);
@@ -502,6 +526,8 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
     return reference?{reference}:{question:j.text,summary:j.reply?.summary,targets:j.targets,recommendations:j.reply?.recommendations};
    });
    const proposalRef=local&&proposal&&referenceTo(file(proposal.id));
+   const ruleKnowledge=workMode==='rule'?rulesLibrary.snapshot():undefined;
+   if(ruleKnowledge)contextData.ruleKnowledge=ruleKnowledge;
    const packet=assistantPacket({mode:workMode,text:proposal?.text||question,context:contextData,targets,allowMove,imageFiles,
     approved:confirmedAt?{id,confirmedAt,...(proposal?{proposalId:proposal.id,...(proposalRef?{proposalRef}:{reply:proposal.reply})}:{}),
      ...(direct||textApproval?{source:'message',confirmationText:text}:{source:'button'})}:undefined,
@@ -510,7 +536,9 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const prompt=assistantInstruction({mode:workMode,text:packet.question,contextRef:document.reference,allowMove,imageFiles,workspaceId:worker.workspace,sessionId:scope.id});
    if(Buffer.byteLength(prompt)>32*1024)throw problem(422,'ASSISTANT_INPUT_TOO_LARGE','问题和相关资料较多，请缩短本次问题。');
    const job=save({id,workspaceId:worker.workspace,requestFingerprint,sessionId:scope.id,actor:user.actor,businessActor:workbook.actorKey(req),mode:workMode,identity:v.identity,allowMove,targets,proposalId:proposal?.id,approvalId:confirmedAt?id:undefined,confirmedAt,
-    text:mode==='apply'?'确认执行本条规则建议':question,imageFiles,imageFingerprint,contextRef:document.reference,createdAt:time(),status:'submitting'});
+    text:mode==='apply'?'确认更新本条规则库提案':question,imageFiles,imageFingerprint,contextRef:document.reference,
+    ...(ruleKnowledge?{rulesRevision:ruleKnowledge.revision}:{}),...(workMode==='apply'?{approvedRole:user.role,approvedName:user.name}:{}),
+    createdAt:time(),status:'submitting'});
    res.status(202).json(visible(await dispatch(job,worker,prompt,[...(document.attachment?[document.attachment]:[]),...images])));
   }));
  }

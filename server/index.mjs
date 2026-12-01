@@ -9,10 +9,12 @@ import { assistantConfig, companionHandlers } from './companion/operations.mjs';
 import {assistantCallbackPath,createWorkbookAssistant} from './workbook-assistant.mjs';
 import {executeAssistantPlan} from './workbook-assistant-plan.mjs';
 import {createIssueRouter} from './issues.mjs';
+import {createRulesLibrary} from './rules-library.mjs';
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
 const distDir=path.join(__dirname,'..','dist');
 const {app,dataDir,isProd,resolvedPort}=createLiteAppServer({port:3000,apiPort:4319,distDir,dataDir:process.env.PRAETOR_APP_DATA_DIR,uploadsDir:process.env.PRAETOR_APP_UPLOADS_DIR||path.resolve('validation-uploads')});
-const workbookAssistant=createWorkbookAssistant({dataDir,runPlan:executeAssistantPlan});
+const rulesLibrary=createRulesLibrary({dataDir});
+const workbookAssistant=createWorkbookAssistant({dataDir,runPlan:executeAssistantPlan,rulesLibrary});
 // The SDK installs a JSON parser in its Express app. Verify signed callbacks
 // before entering that app so the signature is computed over the original bytes.
 const httpApp=express();
@@ -26,7 +28,7 @@ app.get('/api/assistant', (_req, res) => res.json(assistantConfig()));
 app.use(companionOperations(companionHandlers()));
 
 // The business router has a terminal /api 404; register assistant routes first.
-app.use('/api/collaboration',createCollaborationRouter());
+app.use('/api/collaboration',createCollaborationRouter({rules:rulesLibrary}));
 app.use('/api/collaboration',createCollaborationWorkflows({dataDir}));
 app.use('/api/issues',createIssueRouter({dataDir}));
 app.use('/api',createBusinessRouter({dataDir,accessMode:'shared',workbookAssistant}));

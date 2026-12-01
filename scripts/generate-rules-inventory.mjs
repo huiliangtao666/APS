@@ -98,7 +98,7 @@ for(const [table,spec] of Object.entries(schema.tables)){
 }
 
 const sourceFiles=tracked.filter(file=>(file.startsWith('server/')||file.startsWith('src/lib/')||['src/InputData.tsx','src/SolverChoice.tsx','src/WorkbookOptimization.tsx'].includes(file))&&/\.(mjs|ts|tsx|py)$/.test(file)&&
- !/\.test\.|\.d\.(mts|ts)$|\/praetor\/|\/auth\/|\/companion\/|collaboration|rules-business|rules-knowledge|rules-maturity|workbook-assistant-context|workbook-assistant-contract|app-context|companion|issues\.mjs|record-store|generated/.test(file));
+ !/\.test\.|\.d\.(mts|ts)$|\/praetor\/|\/auth\/|\/companion\/|collaboration|rules-business|rules-knowledge|rules-library|rules-maturity|workbook-assistant-context|workbook-assistant-contract|app-context|companion|issues\.mjs|record-store|generated/.test(file));
 const byFile=[];
 const chinese=value=>/[\u3400-\u9fff]/.test(value);
 const restrictive=/须|不得|不能|不支持|不可|必须|缺少|要求|至少|最多|超过|不足|无效|冲突|限定|失败|拒绝|仅|不允许|不一致|未配置|上限|下限|不满足|不完整|未声明|应为|不能为空|不为|小于|大于|不能为/;

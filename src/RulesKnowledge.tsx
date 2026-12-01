@@ -11,6 +11,8 @@ type Item={id:string;number:number;title:string;summary:string;category:string;k
 type Listing={snapshot:Snapshot;groups:Group[];kinds:Group[];items:Item[];total:number;page:number;pages:number};
 type Source={path:string;line:number;symbol:string;url:string;sha256:string;excerpt:string};
 type Detail=Item&{details:string[];example?:string;tags?:string[];inputOrigins:string[];snapshot:Snapshot;sources:Source[];maturity:Maturity;
+ scope?:string;approval?:{proposalId:string;confirmationId:string;confirmedAt:string;approvedBy:string;action:string;relatedRuleId?:string};
+ revisions?:{title:string;description:string[];scope?:string;revision:string;replacedAt:string}[];conflictResolution?:string;
  originSummary:{kind:string;label:string;count:number;description:string}[];observations:{id:string;title:string;details:string[];kind:string}[]};
 const endpoint='/collaboration/rules';
 
@@ -18,6 +20,11 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
  const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[category,setCategory]=useState(''),[page,setPage]=useState(1);
  const [listing,setListing]=useState<Listing>(),[selection,setSelection]=useState(''),[detail,setDetail]=useState<Detail>();
  const [listError,setListError]=useState(''),[detailError,setDetailError]=useState(''),[loading,setLoading]=useState(true),[attempt,retry]=useState(0);
+ useEffect(()=>{
+  if(typeof window==='undefined')return;
+  const refresh=()=>retry(n=>n+1);window.addEventListener('aps-rules-knowledge-updated',refresh);
+  return()=>window.removeEventListener('aps-rules-knowledge-updated',refresh);
+ },[]);
  useEffect(()=>{const timer=setTimeout(()=>{setSearch(query);setPage(1);},250);return()=>clearTimeout(timer);},[query]);
  useEffect(()=>{
   let active=true;setLoading(true);setListError('');
@@ -56,14 +63,20 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
    {!detail&&!detailError&&<p>{selection?'正在读取规则说明…':'从左侧选择规则查看详细说明和来源。'}</p>}
    {detail&&<><header className="ai-record-header"><p>{label(listing?.groups,detail.category)} · 一句话规则</p><h2>{detail.title}</h2></header>
     <section className="ai-rule-explanation"><h3>业务说明</h3>{detail.details.map((line,index)=><p key={index}>{line}</p>)}</section>
+    {detail.scope&&<p><strong>适用场景：</strong>{detail.scope}</p>}
+    {detail.conflictResolution&&<p><strong>与已有规则的关系：</strong>{detail.conflictResolution}</p>}
     {detail.example&&<section className="ai-rule-example"><h3>举个例子</h3><p>{detail.example}</p></section>}
     <h3>规则源头</h3><p>这条业务描述归并了 {detail.sourceEntryCount} 项原始记录，对应 {detail.sourceCount} 处实现或配置位置；同一含义的参数、策略和检查不再分散列出。</p>
     <div className="ai-rule-origins">{detail.originSummary.map(origin=><p key={origin.kind}><strong>{origin.label}（{origin.count} 项）：</strong>{origin.description}</p>)}</div>
     {!!detail.inputOrigins.length&&<p>部分源码还记载了原始输入或设计依据：{detail.inputOrigins.map((url,index)=><a key={url} href={url} target="_blank" rel="noreferrer">依据 {index+1} ↗ </a>)}</p>}
+    {detail.approval&&<section className="ai-rule-example"><h3>本版本的确认来源</h3><p>{detail.approval.approvedBy} 于 {detail.approval.confirmedAt.slice(0,19).replace('T',' ')} 确认规则库提案。</p>
+     <p>提案记录：{detail.approval.proposalId}{detail.approval.relatedRuleId&&<> · 关联原规则：{detail.approval.relatedRuleId}</>}</p>
+     {!!detail.revisions?.length&&<details><summary>查看此前规则文字（{detail.revisions.length} 版）</summary>{detail.revisions.map((version,index)=><section key={index}><h4>{version.title}</h4>{version.description.map((line,i)=><p key={i}>{line}</p>)}</section>)}</details>}
+    </section>}
     <section className="ai-rule-maturity" aria-label="规则成熟度现状">
      <div className="ai-rule-maturity-heading"><h3>成熟度现状</h3><span className={'ai-maturity-badge is-'+detail.maturity.level.toLowerCase()}>{detail.maturity.label}</span><small>AI 初评 · {detail.maturity.confirmation}</small></div>
      <p>{detail.maturity.summary}</p>
-     <p className="ai-maturity-candidate-note">候选表示已具备相应的准备证据，尚未认定正式达标。成熟度与业务是否生效、最近一次验证是否通过分别判断。</p>
+     <p className="ai-maturity-candidate-note">{detail.maturity.provisional?'候选表示已具备相应的准备证据，尚未认定正式达标。':'该版本的文字已由用户确认入库，尚未因此完成工程场景与执行验证。'}成熟度与业务是否生效、最近一次验证是否通过分别判断。</p>
      <div className="ai-maturity-levels" aria-label="成熟度分级">{detail.maturity.levels.map(level=><span key={level.id} className={level.id===detail.maturity.level?'is-current':''} title={level.criterion}>{level.id} {level.title}</span>)}</div>
      {!!detail.maturity.scenarios.length&&<><h4>已有考题依据</h4><ul>{detail.maturity.scenarios.map((scenario,index)=><li key={scenario.path+':'+scenario.line+':'+index}><p>{scenario.scope}</p><a href={scenario.url} target="_blank" rel="noreferrer">{scenario.path} · 第 {scenario.line} 行 ↗</a></li>)}</ul></>}
      <h4>还缺什么</h4><ul>{detail.maturity.gaps.map((gap,index)=><li key={index}>{gap}</li>)}</ul>

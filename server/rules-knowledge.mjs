@@ -16,8 +16,20 @@ const searchable=new Map(entries.map(entry=>[entry.id,[entry.id,entry.title,...e
  ...entry.observations.map(item=>[item.id,item.title,item.summary,...item.details].join(' ')),
  ...entry.sources.map(source=>source.path+' '+source.symbol)].join(' ').toLocaleLowerCase()]));
 const fail=(message,status=422)=>{throw Object.assign(Error(message),{status,code:'RULES_KNOWLEDGE_INPUT'});};
+const baseCatalog={entries,metadata,byId,searchable};
+export {entries as baseRuleEntries,metadata as baseRulesMetadata};
+export function createRuleCatalog(records,revision){
+ const catalogMetadata={...metadata,snapshot:{...metadata.snapshot,ruleCount:records.length,catalogRevision:revision,
+  sourceEntryCount:new Set(records.flatMap(e=>e.observations.map(o=>o.id))).size},
+  groups:metadata.groups.map(g=>({...g,count:records.filter(e=>e.category===g.id).length})),
+  kinds:[...metadata.kinds,{id:'proposal',title:'用户确认提案'}]};
+ return {entries:records,metadata:catalogMetadata,byId:new Map([...ruleInventory.entries,...records].map(e=>[e.id,e])),
+  searchable:new Map(records.map(e=>[e.id,[e.id,e.title,e.scope||'',...e.details,e.maturity.label,...(e.tags||[]),
+   ...e.observations.map(o=>[o.id,o.title,...o.details].join(' ')),...e.sources.map(s=>s.path+' '+s.symbol)].join(' ').toLocaleLowerCase()]))};
+}
 
-export function listRules({q='',category='',kind='',page=1,limit=60}={}){
+export function listRules({q='',category='',kind='',page=1,limit=60}={},catalog=baseCatalog){
+ const {entries,metadata,searchable}=catalog;
  if(typeof q!=='string'||q.length>300||typeof category!=='string'||typeof kind!=='string')fail('规则筛选条件无效。');
  if(category&&!metadata.groups.some(group=>group.id===category)||kind&&!metadata.kinds.some(group=>group.id===kind))fail('请选择现有规则分类。');
  const n=Number(page),size=Number(limit);
@@ -29,7 +41,8 @@ export function listRules({q='',category='',kind='',page=1,limit=60}={}){
   items:filtered.slice((current-1)*size,current*size).map(({id,number,title,summary,category,kind,sourceCount,sourceEntryCount,maturity})=>({id,number,title,summary,category,kind,sourceCount,sourceEntryCount,
    maturity:{level:maturity.level,label:maturity.label,provisional:maturity.provisional}}))};
 }
-export function ruleDetails(id){
+export function ruleDetails(id,catalog=baseCatalog){
+ const {byId,metadata}=catalog;
  if(typeof id!=='string'||!/^([BR])-[a-f\d]{14}$/.test(id))fail('规则编号无效。');
  const entry=byId.get(id);if(!entry)fail('未找到此规则记录。',404);
  return {...entry,snapshot:metadata.snapshot};

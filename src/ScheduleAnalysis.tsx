@@ -7,10 +7,12 @@ import {requestsImmediatePlan} from './lib/assistant-plan-intent';
 import {equipmentContextUrl,type QueryApi,type QueryIdentity} from './QueryReportsTypes';
 import {AgentIcon,ScreenshotPreview} from './AssistantVisuals';
 import './ScheduleAnalysis.css';
+import {RuleChangeProposal,type RuleChange,type RuleImpact,type RuleLibraryReceipt} from './RuleChangeProposal';
 
 type Mode='consult'|'plan'|'rule';
 type ReplyStats={durationMs?:number;elapsedMs?:number;creditsUsed?:number;executionMs?:number;totalTokens?:number;inputTokens?:number;outputTokens?:number;model?:string};
 type Reply={state:string;summary:string;findings:string[];recommendations:string[];runId?:string;applied?:boolean;changedTasks?:number;
+ ruleChanges?:RuleChange[];ruleImpacts?:RuleImpact[];ruleLibrary?:RuleLibraryReceipt;
  executionPlan?:{priorityDemandIds:string[];keepDeliveryDemandIds:string[]};
  affectedDemands?:{id:string;beforeArrival:string|null;afterArrival:string|null;status:string;arrivalChanged:boolean;assignmentsChanged:boolean}[]};
 type Turn={id:string;workspaceId?:string;mode:Mode|'apply'|'apply-plan'|'direct-plan';status:string;text:string;createdAt:string;updatedAt:string;sourceRunId?:string;proposalId?:string;confirmedAt?:string;allowMove?:boolean;targets?:string[];imageFiles?:string[];reply?:Reply;code?:string;deliveryId?:string;receipt?:string;
@@ -70,7 +72,7 @@ const workspacePreference='aps-schedule-assistant-workspace';
 function savedWorkspace(){
  try{return sessionStorage.getItem(workspacePreference)||'';}catch{return '';}
 }
-const modeLabels={consult:'排程咨询',plan:'调整计划',rule:'优化规则',apply:'执行规则','apply-plan':'确认调整排程','direct-plan':'立即调整排程'};
+const modeLabels={consult:'排程咨询',plan:'调整计划',rule:'优化规则',apply:'确认更新规则库','apply-plan':'确认调整排程','direct-plan':'立即调整排程'};
 const statusLabels:Record<string,string>={
  submitting:'正在发送给所选工作区',waiting:'等待工作区处理',calculating:'正在按已确认的方案试排并校验',
  unconfirmed:'提交回执暂未收到，仍可等待工作区回传',failed:'本次处理未完成',completed:'处理完成',
@@ -227,6 +229,13 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
  const windowRef=useRef<HTMLElement>(null),gesture=useRef<WindowGesture>(),diagnosticsButton=useRef<HTMLButtonElement>(null),restoreButton=useRef<HTMLButtonElement>(null);
  const refreshHistory=useRef<()=>void>();
  const directRequests=useRef(new Set<string>()),openedRuns=useRef(new Set<string>());
+ const observedRuleUpdates=useRef(new Set<string>());
+ useEffect(()=>{
+  for(const turn of turns)if(turn.reply?.ruleLibrary&&!observedRuleUpdates.current.has(turn.id)){
+   observedRuleUpdates.current.add(turn.id);
+   window.dispatchEvent(new CustomEvent('aps-rules-knowledge-updated'));
+  }
+ },[turns]);
  const onRunRef=useRef(onRun);
  onRunRef.current=onRun;
  const currentRunId=run?.id,inputHash=run?.inputHash,resultHash=run?.resultHash;
@@ -543,6 +552,8 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
       <p className="aps-ai-question">{turn.text}{!!turn.imageFiles?.length&&<small className="aps-ai-sent-images">已附 {turn.imageFiles.length} 张图片</small>}</p>
       <div className="aps-ai-answer"><div className="aps-ai-turn-type">{modeLabels[turn.mode]}</div>
        {turn.reply&&<><h3>{turn.reply.summary}</h3><Notes title="依据" lines={turn.reply.findings}/><Notes title="处理建议" lines={turn.reply.recommendations}/></>}
+       {turn.reply&&(turn.mode==='rule'||turn.mode==='apply')&&<RuleChangeProposal changes={turn.reply.ruleChanges} impacts={turn.reply.ruleImpacts}
+        receipt={turn.reply.ruleLibrary||turns.find(item=>item.proposalId===turn.id)?.reply?.ruleLibrary}/>}
        {!!turn.reply?.affectedDemands?.length&&<details className="aps-ai-notes">
         <summary>查看受影响的其他已排需求（{turn.reply.affectedDemands.length} 笔）</summary>
         <ul>{turn.reply.affectedDemands.map(demand=><li key={demand.id}>{demand.id} · {
@@ -566,9 +577,10 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
           :<span className="aps-ai-confirmed">确认调整需要排程维护权限</span>}
        </>}
        {inCurrentRun(turn)&&turn.reply?.state==='proposal'&&turn.status==='completed'&&(
-        turns.some(item=>item.proposalId===turn.id)?<span className="aps-ai-confirmed">确认已记录</span>
-         :rights.canApply?<button type="button" className="aps-ai-confirm" disabled={pending} onClick={()=>void send(turn)}>确认执行</button>
-          :<span className="aps-ai-confirmed">规则执行需要管理员确认</span>
+        turns.some(item=>item.proposalId===turn.id)?<span className="aps-ai-confirmed">{turns.some(item=>item.proposalId===turn.id&&item.reply?.ruleLibrary)?'已更新规则库':turns.some(item=>item.proposalId===turn.id&&(item.status==='failed'||item.reply?.state==='blocked'))?'未完成入库，请查看后续回执':'确认已记录，正在核对入库'}</span>
+         :!turn.reply.ruleChanges?.length?<span className="aps-ai-confirmed">请先补充规则变更明细</span>
+          :rights.canApply?<button type="button" className="aps-ai-confirm" disabled={pending} onClick={()=>void send(turn)}>确认更新规则库（{turn.reply.ruleChanges.length} 条）</button>
+           :<span className="aps-ai-confirmed">更新规则库需要管理员确认</span>
        )}
        {turn.reply?.state==='updated'&&turn.reply.runId&&(turn.reply.runId===currentRunId?
         <span className="aps-ai-confirmed">已切换到此排程</span>:<button type="button" className="aps-ai-confirm" onClick={()=>void openRun(turn.reply!.runId!)}>查看更新后的排程</button>)}
@@ -585,7 +597,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
      {mode==='plan'&&<label className="aps-ai-checkbox"><input type="checkbox" checked={allowMove} onChange={e=>setAllowMove(e.target.checked)}/>允许调整其他已排任务</label>}
      {mode==='plan'&&<small>{requestsImmediatePlan(text)?'调整范围明确时直接试排，校验通过后更新计划；范围待明确时先分析讨论。':'可以直接描述目标、继续追问或粘贴截图；AI 会分析并提出具体调整建议。'}</small>}
      {mode==='plan'&&stream==='已连接'&&!rights.canPlan&&<small>当前账号可以查询排程。调整计划需要排程维护权限。</small>}
-     {mode==='rule'&&<small>已有明确建议时，可直接回复「按这条建议执行」。</small>}
+     {mode==='rule'&&<small>分析后会列出涉及的规则、修改前后及适用场景；确认提案后才更新规则库。</small>}
      {!!images.length&&<ul className="aps-ai-screenshots" aria-label="待发送图片">
       {images.map((image,index)=><ScreenshotPreview key={image.id} file={image.file} label={'截图 '+(index+1)} busy={busy}
        onRemove={()=>setImages(items=>items.filter(item=>item.id!==image.id))}/>)}

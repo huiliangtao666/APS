@@ -257,10 +257,11 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.equal(resourceReply.replyStats.creditsUsed,0.25);
  assert.equal(resourceReply.replyStats.model,undefined);
 
+ const newRule=title=>({action:'create',title:title+'仅用于本次测试场景。',description:['在本次明确的隔离测试场景内按已经确认的建议处理需求。'],scope:'仅适用于本条隔离测试场景。',rationale:'测试确认后规则才写入规则库。',impact:'仅改变本次规则库内容，不改变排程。',acceptance:['通过本条测试场景检查来源与确认记录。'],conflictsWith:[]});
  const proposal=await submit('rule','试着添加一条合并清洗的规则');
  assert.equal((await post({id:randomUUID(),mode:'apply',proposalId:proposal.job.id})).status,409);
  assert.equal(calls.length,3);
- await callback(proposal.job,{state:'proposal',summary:'建议合并相同产品批次，先比对清洗次数。',recommendations:['以冻结计划对照。']});
+ await callback(proposal.job,{state:'proposal',summary:'建议合并相同产品批次，先比对清洗次数。',recommendations:['以冻结计划对照。'],ruleChanges:[newRule('合并清洗')]});
  assert.equal((await post({id:randomUUID(),mode:'apply',proposalId:proposal.job.id},'other')).status,403);
  const confirmed=await submit('apply','',{proposalId:proposal.job.id});
  assert.doesNotMatch(calls.at(-1).prompt,/建议合并相同产品批次/);
@@ -443,7 +444,7 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  const conversational=await submit('plan','想先排 N2 和 N4，允许调整其他需求',{allowMove:true});
  await callback(conversational.job,{state:'replan',summary:'建议先排 N2、N4。'});
  const naturalRule=await submit('rule','已有排程都保留，建议只补空档。');
- const ruleSuggestion={state:'proposal',summary:'保留原排程，只补空档。',findings:['同一冻结输入。'],recommendations:['独立校验后记录影响。']};
+ const ruleSuggestion={state:'proposal',summary:'保留原排程，只补空档。',findings:['同一冻结输入。'],recommendations:['独立校验后记录影响。'],ruleChanges:[newRule('只补空档')]};
  await callback(naturalRule.job,ruleSuggestion);
  const beforeTextApproval=calls.length;
  const ambiguous=await post({id:randomUUID(),mode:'consult',text:'可以执行'});
@@ -471,14 +472,15 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.equal(rulePacket.mode,'apply');
  assert.equal(rulePacket.approved.source,'message');
  assert.equal(rulePacket.approved.confirmationText,'执行处理建议');
- assert.deepEqual(readReference(rulePacket.approved.proposalRef).reply,ruleSuggestion);
+ assert.equal(readReference(rulePacket.approved.proposalRef).reply.summary,ruleSuggestion.summary);
+ assert.equal(readReference(rulePacket.approved.proposalRef).reply.ruleChanges[0].title,ruleSuggestion.ruleChanges[0].title);
  assert.deepEqual(rulePacket.imageFiles,['screenshot-1.png']);
  assert.equal((await post(typing.requestBody)).status,200);
  assert.equal((await post({...typing.requestBody,id:randomUUID()})).status,409);
  assert.equal(calls.length,beforeTextApproval+1);
  assert.equal((await callback(typing.job,{state:'applied',summary:'已按原建议执行。'})).status,204);
  const nextRule=await submit('rule','测试训练用的新规则。');
- await callback(nextRule.job,{state:'proposal',summary:'只针对测试范围调整一条规则。'});
+ await callback(nextRule.job,{state:'proposal',summary:'只针对测试范围调整一条规则。',ruleChanges:[newRule('独立测试范围')]});
  const inlineApproval='前一次的记录只是核对。\n我“确认”执行，注意如果修改了代码，请记录影响。';
  const viaConsult=await submit('consult',inlineApproval);
  assert.equal(viaConsult.job.mode,'apply');

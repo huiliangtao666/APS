@@ -5,9 +5,10 @@ import {createHash} from 'node:crypto';
 import {ruleMaturity} from '../server/rules-maturity.generated.mjs';
 import {businessRuleContent} from '../server/rules-business-content.mjs';
 import {listRules,ruleDetails} from '../server/rules-knowledge.mjs';
+import {ruleInventory} from '../server/rules-inventory.generated.mjs';
 
 test('every rule has provisional maturity matching its detail without changing numbering or sources',()=>{
- const all=listRules({limit:100});assert.equal(all.total,businessRuleContent.length);assert.equal(all.snapshot.sourceEntryCount,2219);
+ const all=listRules({limit:100});assert.equal(all.total,businessRuleContent.length);assert.equal(all.snapshot.sourceEntryCount,ruleInventory.entries.length);
  assert.deepEqual(Object.keys(ruleMaturity.assessments).sort(),businessRuleContent.map(e=>e.key).sort());
  for(const item of all.items){
   const detail=ruleDetails(item.id);assert.equal(item.maturity.level,detail.maturity.level);assert.equal(item.maturity.label,detail.maturity.label);
