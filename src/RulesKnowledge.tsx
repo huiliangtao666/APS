@@ -13,6 +13,7 @@ type Source={path:string;line:number;symbol:string;url:string;sha256:string;exce
 type Detail=Item&{details:string[];example?:string;tags?:string[];inputOrigins:string[];snapshot:Snapshot;sources:Source[];maturity:Maturity;
  scope?:string;approval?:{proposalId:string;confirmationId:string;confirmedAt:string;approvedBy:string;action:string;relatedRuleId?:string};
  revisions?:{title:string;description:string[];scope?:string;revision:string;replacedAt:string}[];conflictResolution?:string;
+ impact?:string;acceptance?:string[];
  originSummary:{kind:string;label:string;count:number;description:string}[];observations:{id:string;title:string;details:string[];kind:string}[]};
 const endpoint='/collaboration/rules';
 
@@ -65,6 +66,8 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
     <section className="ai-rule-explanation"><h3>业务说明</h3>{detail.details.map((line,index)=><p key={index}>{line}</p>)}</section>
     {detail.scope&&<p><strong>适用场景：</strong>{detail.scope}</p>}
     {detail.conflictResolution&&<p><strong>与已有规则的关系：</strong>{detail.conflictResolution}</p>}
+    {detail.impact&&<p><strong>本次变更的预期影响：</strong>{detail.impact}</p>}
+    {!!detail.acceptance?.length&&<section><h3>本次变更的验证计划</h3><ul>{detail.acceptance.map((line,index)=><li key={index}>{line}</li>)}</ul><p>以上为已确认提案中的验收办法，尚不代表已具备完整测试数据或已经验证通过。</p></section>}
     {detail.example&&<section className="ai-rule-example"><h3>举个例子</h3><p>{detail.example}</p></section>}
     <h3>规则源头</h3><p>这条业务描述归并了 {detail.sourceEntryCount} 项原始记录，对应 {detail.sourceCount} 处实现或配置位置；同一含义的参数、策略和检查不再分散列出。</p>
     <div className="ai-rule-origins">{detail.originSummary.map(origin=><p key={origin.kind}><strong>{origin.label}（{origin.count} 项）：</strong>{origin.description}</p>)}</div>
