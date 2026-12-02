@@ -3,6 +3,7 @@ import {CollaborationBuilder} from './CollaborationWorkflows';
 import {OntologyGraph} from './OntologyGraph';
 import type {QueryApi} from './QueryReportsTypes';
 import {appPath} from './app-path';
+import {RuleReviewInbox} from './RuleReviewInbox';
 import {RulesKnowledge} from './RulesKnowledge';
 import {KnowledgeReader,KnowledgeMarkdown,type KnowledgeLink} from './KnowledgeReader';
 import {DataAssetsLibrary} from './DataAssetsLibrary';
@@ -16,7 +17,7 @@ type RecordPage={items:Entry[];note?:string;links?:SourceLink[];limited?:boolean
 type IssueEntry=Entry&{resolution:string;comments:{id:number;at:string;text:string}[]};
 type ConversationAccount={id:string;username:string;own:boolean};
 type Conversation={id:string;workspaceId?:string;account?:ConversationAccount;datasetId:string;datasetName:string;version:number;title:string;updatedAt:string;count:number};
-type ConversationTurn={id:string;text?:string;createdAt:string;status:string;mode:string;reply?:{summary?:string;findings?:string[];recommendations?:string[]}};
+type ConversationTurn={id:string;text?:string;createdAt:string;status:string;mode:string;ruleReview?:{status:string;reviewer?:string};reply?:{summary?:string;findings?:string[];recommendations?:string[]}};
 const records='/collaboration/business';
 const conversations='/workbooks/assistant/conversations';
 const displayTime=(value?:string)=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Singapore',hour12:false}):'';
@@ -138,7 +139,7 @@ export function ProjectKnowledge({api}:{api:QueryApi}){
 
 export function ConversationDesk({api,controls}:{api:QueryApi;controls:ReactNode}){
  const [selection,setSelection]=useState('');
- const listing=useRecord<{user:string;scope?:'all'|'own';items:Conversation[]}>(api,conversations);
+ const listing=useRecord<{user:string;scope?:'all'|'own';canReviewRules?:boolean;items:Conversation[]}>(api,conversations);
  const items=listing.data?.items||[];
  const current=items.find(item=>item.id===selection)||items[0];
  const detail=useRecord<Conversation&{turns:ConversationTurn[]}>(api,current&&conversations+'/'+encodeURIComponent(current.id));
@@ -153,6 +154,7 @@ export function ConversationDesk({api,controls}:{api:QueryApi;controls:ReactNode
  }
  const username=current?.account?.username||listing.data?.user||'用户';
  function refresh(){listing.retry();detail.retry();}
+ useEffect(()=>{if(typeof window==='undefined')return;window.addEventListener('aps-permissions-updated',refresh);return()=>window.removeEventListener('aps-permissions-updated',refresh);},[api]);
  return <WorkspaceColumns label="排程对话" left={<>
   <header className="ai-list-header"><h2>{listing.data?.scope==='all'?'所有用户的排程对话':'排程对话'}</h2><button type="button" onClick={refresh}>刷新</button></header>
   <Status {...listing}/>{listing.data&&!items.length&&<p>暂无已保存的排程对话。</p>}
@@ -165,6 +167,7 @@ export function ConversationDesk({api,controls}:{api:QueryApi;controls:ReactNode
    </div>)}
   </section>)}
  </>} right={<>
+  {listing.data?.canReviewRules&&<RuleReviewInbox api={api} onReviewed={refresh} onConversation={id=>{setSelection(id);refresh();}}/>}
   {current?.account?.own!==false&&<div className="ai-conversation-controls">{controls}</div>}
   <Status {...detail}/>
   {current&&<h2>{username} · {current.datasetName} · V{current.version}{current.workspaceId&&' · '+current.workspaceId}</h2>}
@@ -174,6 +177,7 @@ export function ConversationDesk({api,controls}:{api:QueryApi;controls:ReactNode
     {turn.reply?.summary&&<p>{turn.reply.summary}</p>}
     {turn.reply?.findings?.length?<ul>{turn.reply.findings.map((finding,index)=><li key={index}>{finding}</li>)}</ul>:null}
     {turn.reply?.recommendations?.length?<ul>{turn.reply.recommendations.map((suggestion,index)=><li key={index}>{suggestion}</li>)}</ul>:null}
+    {turn.ruleReview&&<p role="status">{turn.ruleReview.status==='approved'?'规则已完成修改，由 '+turn.ruleReview.reviewer+' 审核。':turn.ruleReview.status==='cancelled'?'该规则建议已由 '+turn.ruleReview.reviewer+' 取消，规则库未修改。':'由运营用户审核后统一处理。'}</p>}
     {!turn.reply&&<p>{progress[turn.status]||'暂无回复'}</p>}
    </div>
   </section>)}

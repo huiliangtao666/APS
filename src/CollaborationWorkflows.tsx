@@ -31,12 +31,12 @@ const labels:Record<string,string>={awaiting_dispatch:'待工作区派发',in_pr
 export function CollaborationBuilder({api,initialTaskId}:{api:QueryApi;initialTaskId?:string}){
  const [tasks,setTasks]=useState<CollaborationTask[]>([]),[selected,setSelected]=useState(initialTaskId||''),[text,setText]=useState(''),[role,setRole]=useState('APS-Test'),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[canRead,setCanRead]=useState(false),[directRead,setDirectRead]=useState(false),[roles,setRoles]=useState<string[]>([]);
  const requestId=useRef<string>(),sending=useRef(false);
- const [receipt,setReceipt]=useState('');
- useEffect(()=>{let live=true;Promise.all([api('/collaboration/tasks'),api('/collaboration/workflow-capabilities')]).then(([r,c])=>{if(live){setTasks(r.tasks);setDirectRead(c.builder.platformRead);setCanRead(c.builder.platformRead||c.builder.workspaceAgentRead);setRoles(c.builder.roles.filter((v:string)=>v!=='APS-PM'));}}).catch(e=>{if(live)setError(e.message);}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[api]);
+ const [receipt,setReceipt]=useState(''),[canModifyCode,setCanModifyCode]=useState(false);
+ useEffect(()=>{let live=true;Promise.all([api('/collaboration/tasks'),api('/collaboration/workflow-capabilities')]).then(([r,c])=>{if(live){setTasks(r.tasks);setCanModifyCode(c.builder.canModifyCode!==false);setDirectRead(c.builder.platformRead);setCanRead(c.builder.platformRead||c.builder.workspaceAgentRead);setRoles(c.builder.roles.filter((v:string)=>v!=='APS-PM'));}}).catch(e=>{if(live)setError(e.message);}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[api]);
  useEffect(()=>{const update=(e:Event)=>{const task=(e as CustomEvent<CollaborationTask>).detail;setTasks(old=>[task,...old.filter(t=>t.id!==task.id)]);setSelected(task.id);};window.addEventListener(COLLABORATION_UPDATED,update);return()=>window.removeEventListener(COLLABORATION_UPDATED,update);},[]);
  const current=tasks.find(t=>t.id===selected);
  const connection=useWorkspaceBridge(api);
- const canHandoff=canRead&&connection.connected;
+ const canHandoff=canModifyCode&&canRead&&connection.connected;
  const canRefresh=directRead||connection.connected;
  async function send(task?:CollaborationTask){
   if(sending.current||!canHandoff)return;sending.current=true;setBusy(true);setError('');
@@ -55,6 +55,7 @@ export function CollaborationBuilder({api,initialTaskId}:{api:QueryApi;initialTa
  async function recover(){if(!current||busy||!canRefresh)return;setBusy(true);setError('');try{if(!/^dlv_[a-f\d-]{36}$/i.test(receipt.trim()))throw Error('请填写原平台投递编号。');if(!directRead){if(!await connection.check())return;refreshCollaborationTask(current,receipt.trim());setNotice('已交工作区核对原回执，未重新派发。');}else{const next=await api('/collaboration/tasks/'+current.id+'/receipt',{deliveryId:receipt.trim()});setTasks(old=>old.map(t=>t.id===next.id?next:t));}}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  return <section aria-label="多 Agent 构建任务"><h2>多 Agent 构建</h2><p>通过当前工作区助手交 APS-PM 协调已有角色。派发权限由平台执行；仅处理 APS 范围，资料正文不自动授权操作。</p>
   {loading&&<p role="status">读取实际任务记录…</p>}{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}{!canRead&&!loading&&!error&&<p>当前应用的平台任务查询连接尚不可用，保留已有任务，不自动重发。</p>}
+  {!canModifyCode&&!loading&&<p>构建代码需由运营用户审核处理。普通用户可通过 AI 助手提出需求并讨论建议。</p>}
   <WorkspaceBridgeStatus connection={connection} destination={{page:'collaboration',id:current?.id}}/>
   <form onSubmit={e=>{e.preventDefault();void send();}}><label>协作角色 APS-PM ＋ <select value={role} disabled={!connection.embedded||busy} onChange={e=>{setRole(e.target.value);requestId.current=undefined;}}>{roles.map(r=><option key={r}>{r}</option>)}</select></label><label>APS 协作任务<textarea maxLength={4000} rows={4} required value={text} disabled={!connection.embedded||busy} onChange={e=>{setText(e.target.value);requestId.current=undefined;}} placeholder="例如：请只读核对本次排程的数量守恒并返回复核结论"/></label><button disabled={busy||!canHandoff||!text.trim()}>提交给工作区助手</button></form>
   <label>已有协作任务<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">选择原任务</option>{tasks.map(t=><option key={t.id} value={t.id}>{labels[t.status]||t.status} · {t.text.slice(0,40)}</option>)}</select></label>

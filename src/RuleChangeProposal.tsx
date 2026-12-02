@@ -39,7 +39,7 @@ export function RuleChangeProposal({changes,impacts,receipt}:{changes?:RuleChang
    <p><strong>验收办法：</strong></p><ul>{change.acceptance.map((line,i)=><li key={i}>{text(line)}</li>)}</ul>
    </details>
   </section>)}
-  {!receipt&&!!changes?.length&&<p className="aps-ai-turn-status">规则库尚未调整，请确认是否将以上变更写入规则库。</p>}
+  {!receipt&&!!changes?.length&&<p className="aps-ai-turn-status">规则库尚未调整，审核确认后才会更新。</p>}
   {!receipt&&!changes?.length&&!impacts?.length&&<p>本轮尚未形成可确认的规则变更，请继续明确涉及的规则或新增场景。规则库未调整。</p>}
  </section>;
 }

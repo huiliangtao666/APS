@@ -135,5 +135,5 @@ export function createRulesLibrary({dataDir}={}){
    return receipt;
   }finally{fs.closeSync(lock);fs.rmSync(file+'.lock',{force:true});}
  }
- return {snapshot,normalizeChanges,normalizeImpacts,applyChanges,listRules:filters=>listRules(filters,catalog()),ruleDetails:id=>{const detail=ruleDetails(id,catalog());return {...detail,metrics:ruleMetrics(detail,referenceCount(id))};}};
+ return {snapshot,normalizeChanges,normalizeImpacts,applyChanges,confirmationReceipt:id=>read().commits[id]?.receipt,listRules:filters=>listRules(filters,catalog()),ruleDetails:id=>{const detail=ruleDetails(id,catalog());return {...detail,metrics:ruleMetrics(detail,referenceCount(id))};}};
 }

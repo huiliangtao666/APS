@@ -25,15 +25,15 @@ export function createPlatformTaskReader(env=process.env,fetcher=fetch){
  };
 }
 
-export function createCollaborationWorkflows({dataDir,env=process.env,authorize,state=createCollaborationState(dataDir),github=createCollaborationGitHub({env}),platform=createPlatformTaskReader(env)}={}){
+export function createCollaborationWorkflows({dataDir,env=process.env,authorize,state=createCollaborationState(dataDir),github=createCollaborationGitHub({env}),platform=createPlatformTaskReader(env),permissions}={}){
  const router=Router(),members=!authorize&&readPraetorIdentityConfig(env)?openStore(dataDir):null,identity=praetorActor({env});
  // Same managed identity and local issue visibility as the original issue router.
  // This adapter never changes memberships or the original issue records.
- const principal=authorize||((req,res,next)=>{
+ const principal=permissions?((req,res,next)=>permissions.principal(req,res,()=>{const user=req.apsAssistant;req.collaborationActor={key:user.actor,name:user.name,member:true,admin:!!permissions.canOperate(user.actor)};next();})):authorize||((req,res,next)=>{
   if(!members)return res.status(503).json({error:'COLLABORATION_IDENTITY_REQUIRED',message:'请从应用的已配置账号入口打开协作功能。'});
   identity(req,res,()=>{try{const signed=requireHuman(req),key=subjectKey(signed),member=members.member(key);req.collaborationActor={key,name:signed.displayName||signed.sub,member:member?.status==='active',admin:member?.status==='active'&&member.role==='admin'};next();}catch(e){res.status(e.status||403).json({error:'COLLABORATION_ACTOR',message:'当前应用无法识别协作用户。'});}});
  });
- router.get('/workflow-capabilities',(_req,res)=>res.json({github:github.capabilities(),builder:{transport:'app-bridge',roles:collaborationRoles,platformRead:platform.available,workspaceAgentRead:true}}));
+ router.get('/workflow-capabilities',...(permissions?[permissions.principal]:[]),(req,res)=>res.json({github:github.capabilities(),builder:{transport:'app-bridge',roles:collaborationRoles,platformRead:platform.available,workspaceAgentRead:true,canModifyCode:permissions?!!permissions.canOperate(req.apsAssistant.actor):true}}));
  router.use(principal);
  const handler=fn=>async(req,res)=>{try{if(req.method==='POST'&&!isTrustedWrite(req))throw collaborationError('COLLABORATION_REQUEST','请从 APS 页面提交操作。',403);res.json(await fn(req));}catch(e){res.status(e.status||500).json({error:e.code||'COLLABORATION_FAILED',message:e.status?e.message:'暂时无法保存或读取协作记录。'});}};
  function localIssue(id,actor){
@@ -94,6 +94,7 @@ export function createCollaborationWorkflows({dataDir,env=process.env,authorize,
  }
  async function sync(task,deliveryId){return applyEvidence(task,await platform.read(deliveryId),'platform_read');}
  router.get('/tasks',handler(req=>({tasks:state.tasks(req.collaborationActor.key)})));
+ router.use('/tasks',(req,res,next)=>{if(permissions&&req.method!=='GET'&&!permissions.canOperate(req.collaborationActor.key))return res.status(403).json({error:'OPERATIONS_REQUIRED',message:'普通用户可以提出需求；修改规则或代码需由运营用户审核处理。'});next();});
  router.post('/tasks',handler(req=>state.createTask(req.body,req.collaborationActor.key)));
  router.post('/tasks/:id/handoff',handler(req=>state.handoff(req.params.id,req.collaborationActor.key)));
  router.get('/tasks/:id',handler(async req=>{

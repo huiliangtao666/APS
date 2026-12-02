@@ -18,7 +18,7 @@ type Reply={state:string;summary:string;findings:string[];recommendations:string
  ruleChanges?:RuleChange[];ruleImpacts?:RuleImpact[];ruleLibrary?:RuleLibraryReceipt;planTrial?:PlanTrial;
  executionPlan?:{priorityDemandIds:string[];keepDeliveryDemandIds:string[]};
  affectedDemands?:{id:string;beforeArrival:string|null;afterArrival:string|null;status:string;arrivalChanged:boolean;assignmentsChanged:boolean}[]};
-type Turn={id:string;workspaceId?:string;mode:Mode|'apply'|'apply-plan'|'direct-plan';status:string;text:string;createdAt:string;updatedAt:string;sourceRunId?:string;proposalId?:string;confirmedAt?:string;allowMove?:boolean;targets?:string[];imageFiles?:string[];reply?:Reply;code?:string;deliveryId?:string;receipt?:string;
+type Turn={id:string;ruleReview?:{status:string;reviewer?:string};workspaceId?:string;mode:Mode|'apply'|'apply-plan'|'direct-plan';status:string;text:string;createdAt:string;updatedAt:string;sourceRunId?:string;proposalId?:string;confirmedAt?:string;allowMove?:boolean;targets?:string[];imageFiles?:string[];reply?:Reply;code?:string;deliveryId?:string;receipt?:string;
  dispatchInfo?:{httpStatus?:number;at:string;traceId?:string;durationMs?:number;failure?:'response'|'timeout'|'transport'};callbackInfo?:{event:string;at:string};recoveredAt?:string;replyStats?:ReplyStats;localExecution?:boolean;executionPhase?:string};
 type WorkspaceOption={id:string;linked:boolean};
 type Connection={available:boolean;code:string;message:string;runtime?:{mode:'prod'|'dev';deploymentGeneration?:number;appInstanceId?:string;serverTime:string};
@@ -101,7 +101,7 @@ function mergeTurns(turns:Turn[],incoming:Turn[]){
   const previous=byId.get(turn.id);
   if(!previous||previous.updatedAt<turn.updatedAt||
    previous.updatedAt===turn.updatedAt&&(turnProgress[previous.status]<turnProgress[turn.status]||
-    previous.status===turn.status&&!previous.deliveryId&&turn.deliveryId))byId.set(turn.id,turn);
+    previous.status===turn.status&&(!previous.deliveryId&&turn.deliveryId||previous.ruleReview?.status!==turn.ruleReview?.status||!previous.reply?.ruleLibrary&&turn.reply?.ruleLibrary)))byId.set(turn.id,turn);
  }
  if(byId.size===turns.length&&turns.every(turn=>byId.get(turn.id)===turn))return turns;
  return [...byId.values()].sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
@@ -447,6 +447,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
   setDiagnosticTurnId(undefined);
   setStream('正在连接');
  }
+ useEffect(()=>{const refresh=()=>setRefresh(value=>value+1);window.addEventListener('aps-permissions-updated',refresh);return()=>window.removeEventListener('aps-permissions-updated',refresh);},[]);
  const recheck=()=>setRefresh(value=>value+1);
  function minimizeWindow(){
   gesture.current=undefined;
@@ -572,16 +573,19 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
        {turn.reply&&turn.executionPhase!=='preview'&&<AssistantReplyContent reply={turn.reply}
         receipt={turn.reply.ruleLibrary||turns.find(item=>item.proposalId===turn.id&&item.reply?.ruleLibrary)?.reply?.ruleLibrary}
         ruleAction={canConfirmRule(turn)&&turn.reply?.state==='proposal'&&turn.status==='completed'&&(
-        turns.some(item=>item.proposalId===turn.id&&item.mode==='apply')?<span className="aps-ai-confirmed">{turns.some(item=>item.proposalId===turn.id&&item.reply?.ruleLibrary)?'已更新规则库':turns.some(item=>item.proposalId===turn.id&&(item.status==='failed'||item.reply?.state==='blocked'))?'未完成入库，请查看后续回执':'确认已记录，正在核对入库'}</span>
+        turn.ruleReview?.status==='cancelled'?null
+         :turn.ruleReview?.status==='approved'?null
+         :turns.some(item=>item.proposalId===turn.id&&item.mode==='apply')?<span className="aps-ai-confirmed">{turns.some(item=>item.proposalId===turn.id&&item.reply?.ruleLibrary)?'已更新规则库':turns.some(item=>item.proposalId===turn.id&&(item.status==='failed'||item.reply?.state==='blocked'))?'未完成入库，请查看后续回执':'确认已记录，正在核对入库'}</span>
          :!turn.reply.ruleChanges?.length?<span className="aps-ai-confirmed">请先补充规则变更明细</span>
           :turn.reply.ruleChanges.some(change=>!change.examples?.length)?<span className="aps-ai-confirmed">请先补充每条规则的业务例子</span>
           :rights.canApply?<button type="button" className="aps-ai-confirm" disabled={pending} onClick={()=>void send(turn)}>更新规则库</button>
-           :<span className="aps-ai-confirmed">更新规则库需要管理员确认</span>
+           :<><button type="button" className="aps-ai-confirm" disabled>更新规则库</button><p className="aps-ai-confirmed">由运营用户审核后统一处理。</p></>
        )}
         trialControls={{disabled:pending||!inCurrentRun(turn),canPlan:rights.canPlan,
          applied:turns.some(item=>item.proposalId===turn.id&&item.reply?.applied===true),
          applying:turns.some(item=>item.proposalId===turn.id&&['apply-plan','direct-plan'].includes(item.mode)&&inProgress.has(item.status)),
          onApply:()=>void send(turn,'apply-plan')}}/>}
+       {turn.ruleReview&&['approved','cancelled'].includes(turn.ruleReview.status)&&<p className="aps-ai-confirmed" role="status">{turn.ruleReview.status==='approved'?'规则已完成修改，由 '+turn.ruleReview.reviewer+' 审核。':'该规则建议已由 '+turn.ruleReview.reviewer+' 取消，规则库未修改。'}</p>}
        {!!turn.reply?.affectedDemands?.length&&<details className="aps-ai-notes">
         <summary>查看受影响的其他已排需求（{turn.reply.affectedDemands.length} 笔）</summary>
         <ul>{turn.reply.affectedDemands.map(demand=><li key={demand.id}>{demand.id} · {

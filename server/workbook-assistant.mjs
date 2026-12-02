@@ -1,3 +1,4 @@
+import {createRuleReviews,pendingRuleReview} from './rule-reviews.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {historyUserId} from './workbook-history-details.mjs';
@@ -105,7 +106,7 @@ function assistantWorkers(env){
  return workers;
 }
 
-export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,authorize,runPlan,workspaceRoot='/workspace',rulesLibrary=createRulesLibrary({dataDir})}){
+export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,authorize,runPlan,workspaceRoot='/workspace',rulesLibrary=createRulesLibrary({dataDir}),permissions}){
  const dir=path.join(dataDir,'aps-assistant'),listeners=new Map();
  let workers=new Map();
  try{workers=assistantWorkers(env);}catch{/* Surface invalid configuration through status. */}
@@ -135,11 +136,14 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   catch(error){if(error.code!=='ENOENT')throw error;}
  }
  const conversationText=({mode,proposalId,text})=>mode==='apply-plan'&&proposalId&&/^确认调整排程\s*·/.test(text)?'采用建议的试排结果，更新当前计划。':text;
- const visible=({id,workspaceId,mode,status,createdAt,updatedAt,text,identity,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove,targets,imageFiles,dispatchInfo,callbackInfo,resultRecovery,replyStats,localExecution,executionPhase})=>
+ const visible=({id,workspaceId,mode,status,createdAt,updatedAt,text,identity,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove,targets,imageFiles,dispatchInfo,callbackInfo,resultRecovery,replyStats,localExecution,executionPhase,ruleReview})=>
   ({id,workspaceId:workspaceId||legacyWorkspace,mode,status,createdAt,updatedAt,text:conversationText({mode,proposalId,text}),sourceRunId:identity.runId,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove:mode==='plan'?allowMove:undefined,
    targets:mode==='plan'||mode==='direct-plan'?targets:undefined,imageFiles,dispatchInfo,callbackInfo,recoveredAt:resultRecovery?.at,
-   localExecution,executionPhase,replyStats:replyStats??(reply?runStatistics({completedAt:resultRecovery?.completedAt},createdAt,callbackInfo?.at):undefined)});
+   localExecution,executionPhase,ruleReview,replyStats:replyStats??(reply?runStatistics({completedAt:resultRecovery?.completedAt},createdAt,callbackInfo?.at):undefined)});
  function save(job){
+  if(permissions&&pendingRuleReview(job)&&!job.ruleReview)job.ruleReview={status:'pending',submittedAt:job.createdAt};
+  const previous=permissions&&job.mode==='rule'?read(job.id):undefined;
+  if(previous?.ruleReview&&['approved','cancelled'].includes(previous.ruleReview.status)&&!['approved','cancelled'].includes(job.ruleReview?.status))job={...job,ruleReview:previous.ruleReview,reply:{...job.reply,...(previous.reply?.ruleLibrary?{ruleLibrary:previous.reply.ruleLibrary}:{})}};
   job.updatedAt=time();
   const tmp=file(job.id)+'.'+randomUUID()+'.tmp';
   try{fs.writeFileSync(tmp,JSON.stringify(job),{mode:0o600,flag:'wx'});fs.renameSync(tmp,file(job.id));}
@@ -168,6 +172,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
  };
  const actorMiddleware=praetorActor({env});
  const conversationPrincipal=(req,res,next)=>{
+  if(permissions)return permissions.principal(req,res,next);
   if(!identity)return res.status(503).json({error:'MANAGED_IDENTITY_REQUIRED',message:'请从已登录的 APS 应用入口查看排程对话。'});
   return authorize?authorize(req,res,next):actorMiddleware(req,res,()=>{
    try{
@@ -209,7 +214,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   }
   return [...archive.values()].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
  }
- const rights=(user,mode)=>mode==='apply'?user.role==='admin':['plan','apply-plan'].includes(mode)?['admin','planner','supervisor'].includes(user.role):true;
+ const rights=(user,mode)=>permissions?(mode==='apply'?!!permissions.canOperate(user.actor):true):mode==='apply'?user.role==='admin':['plan','apply-plan'].includes(mode)?['admin','planner','supervisor'].includes(user.role):true;
  const api=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(error=>{
   if(res.headersSent)return next(error);
   res.status(error.status||500).json({error:error.code||'ASSISTANT_ERROR',message:error.status?error.message:'AI 助手暂时无法处理，请查看诊断信息。'});
@@ -270,9 +275,10 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
     const proposal=read(job.proposalId),member=store?.member(job.actor);
     if(!proposal||proposal.mode!=='rule'||proposal.status!=='completed'||proposal.reply?.state!=='proposal'||proposal.actor!==job.actor||
      jobWorkspace(proposal)!==jobWorkspace(job)||!rulesContextMatches(proposal,job.identity)||job.approvalId!==job.id||!job.confirmedAt||
-     job.approvedRole!=='admin'||store&&(member?.status!=='active'||member.role!=='admin'))throw problem(403,'RULE_APPROVAL_REQUIRED','规则确认身份或提案已失效，未修改规则库。');
+     job.approvedRole!=='admin'||(permissions?!permissions.canOperate(job.actor):store&&(member?.status!=='active'||member.role!=='admin')))throw problem(403,'RULE_APPROVAL_REQUIRED','规则确认身份或提案已失效，未修改规则库。');
     const ruleLibrary=rulesLibrary.applyChanges(proposal.reply,{id:job.id,proposalId:proposal.id,actor:job.actor,role:job.approvedRole,
      name:job.approvedName,confirmedAt:job.confirmedAt,workspaceId:jobWorkspace(job)});
+    if(permissions)save({...proposal,ruleReview:{status:'approved',reviewer:job.actor.split('#').at(-1),reviewedAt:job.confirmedAt,reviewJobId:job.id,sessionId:job.sessionId},reply:{...proposal.reply,ruleLibrary}});
     return save({...job,status:'completed',code:undefined,reply:{state:'applied',summary:'已更新 '+ruleLibrary.affectedRules.length+' 条规则。',
      findings:ruleLibrary.affectedRules.map(rule=>(rule.action==='revise'?'修改':'新增')+'第'+rule.number+'条规则：'+rule.title),
      recommendations:['可在 AI 协作工作台 → 项目知识库 → 规则与约束查看；本次未修改排程算法、配置或生产计划。'],ruleLibrary}});
@@ -449,11 +455,26 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    res.json({...status(workspaceId),workbenchPath,appCenterPath,workbenchOrigin,runtime:{mode:mode==='dev'?'dev':'prod',deploymentGeneration,appInstanceId,serverTime},
     defaultWorkspace,workspaces:workspaceIds.map(id=>({id,linked:workers.has(id)})),...(known?{workspace:{id:workspaceId}}:{})});
   });
+  if(permissions){
+   const reviews=createRuleReviews({dataDir,rulesLibrary,canOperate:permissions.canOperate,read,save,
+    readJobs:()=>fs.readdirSync(dir).filter(name=>name.endsWith('.json')).map(name=>read(name.slice(0,-5))).filter(Boolean),
+    sessionFor:(actor,proposal)=>{
+     const run=workbook.readRun(proposal.identity.runId);
+     if(!run)throw problem(409,'RULE_REVIEW_SOURCE','原分析所用的排程已不可读取，请重新分析后审核。');
+     return planSession(actor,{identity:proposal.identity,run},jobWorkspace(proposal));
+    }});
+   reviews.recover();
+   router.get(base+'/rule-reviews',conversationPrincipal,api((req,res)=>res.json(reviews.listing(req.apsAssistant.actor))));
+   router.post(base+'/rule-reviews/decide',conversationPrincipal,api((req,res)=>{
+    if(!isTrustedWrite(req))throw problem(403,'csrf','请求来源校验失败。');
+    res.json(reviews.decide(req.apsAssistant.actor,req.body));
+   }));
+  }
   router.get(base+'/conversations',conversationPrincipal,api((req,res)=>{
    const user=req.apsAssistant;
    const items=conversations(user).map(({turns,...item})=>({...item,count:turns.length,
     title:[...turns].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.text?.slice(0,90)||'排程对话'}));
-   res.set('Cache-Control','private, no-store').json({user:user.name||'当前登录用户',scope:user.role==='admin'?'all':'own',items});
+   res.set('Cache-Control','private, no-store').json({user:user.name||'当前登录用户',scope:user.role==='admin'?'all':'own',canReviewRules:!!permissions&&rights(user,'apply'),items});
   }));
   router.get(base+'/conversations/:id',conversationPrincipal,api((req,res)=>{
    const [item]=conversations(req.apsAssistant,req.params.id);
@@ -495,7 +516,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
     (confirmation?!uuid.test(String(proposalId||''))||requestedMove||!!text||req.body.images!==undefined:
      proposalId!==undefined||text.length>4000))
     throw problem(422,'ASSISTANT_INPUT','请填写有效的问题或选择待确认的建议。');
-   if(!rights(user,mode))throw problem(403,'ASSISTANT_ACTION','当前账号无权执行这项操作。');
+   if(!rights(user,mode))throw problem(403,mode==='apply'?'OPERATIONS_REQUIRED':'ASSISTANT_ACTION',mode==='apply'?'由运营用户审核后统一处理。':'当前账号无权执行这项操作。');
    const v=context(ref,req);
    if(!v.run?.result)throw problem(422,'ASSISTANT_NO_PLAN','请先打开一个已保存的排程结果。');
    const images=readAssistantImages(req.body.images);
@@ -521,7 +542,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const isProposal=(job,kind)=>job.status==='completed'&&(kind==='plan'?
     (job.mode==='plan'&&job.reply?.state==='replan'||job.mode==='rule'&&job.reply?.planTrial?.status==='passed')&&job.targets?.length:
     job.mode===kind&&job.reply?.state==='proposal');
-   const alreadyHandled=(proposal,kind=proposal.mode==='plan'?'plan':'rule')=>history.some(j=>j.proposalId===proposal.id&&
+   const alreadyHandled=(proposal,kind=proposal.mode==='plan'?'plan':'rule')=>kind==='rule'&&['approved','cancelled'].includes(proposal.ruleReview?.status)||history.some(j=>j.proposalId===proposal.id&&
     (kind==='plan'?['apply-plan','direct-plan'].includes(j.mode):j.mode==='apply')&&
     !(kind==='plan'&&j.status==='failed'&&retryablePlanErrors.has(j.code)));
    const textApproval=!confirmation&&approvesPreviousPlan(text);
@@ -543,7 +564,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const workMode=textApproval?(proposal.mode==='rule'?'apply':'direct-plan'):direct?'direct-plan':mode;
    const planConfirmation=workMode==='apply-plan'||!!proposal&&workMode==='direct-plan';
    if(!rights(user,workMode==='direct-plan'?'apply-plan':workMode))
-    throw problem(403,'ASSISTANT_ACTION','当前账号无权执行这项操作。');
+    throw problem(403,workMode==='apply'?'OPERATIONS_REQUIRED':'ASSISTANT_ACTION',workMode==='apply'?'由运营用户审核后统一处理。':'当前账号无权执行这项操作。');
    if(workMode==='apply')rulesLibrary.normalizeChanges(proposal.reply.ruleChanges,proposal.reply.rulesRevision);
    if(mode==='plan'||planConfirmation){
     if(scope.current?.id!==v.run.id)throw problem(409,'ASSISTANT_PLAN_CHANGED','当前排程已有更新，请打开更新后的结果再试排。');
@@ -568,6 +589,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
    const contextData=local?{runId:v.run.id,version:v.run.version,dataset:v.run.datasetId,
     sources:{savedRun:{...savedRun,runId:v.run.id,inputHash:v.run.inputHash,resultHash:v.run.resultHash},frozenInput:{...frozenInput,compression:'gzip'}}}
     :payloadContext(v,proposal?.text||text,targets,{plan:['plan','direct-plan'].includes(workMode)});
+   if(permissions)contextData.authorization={role:permissions.role(user.actor),canAdjustPlan:true,canModifyRules:!!permissions.canOperate(user.actor),canModifyCode:!!permissions.canOperate(user.actor),ruleApproval:'运营用户审核后由应用入库；工作区只读分析，不得直接改写规则或代码。'};
    const previous=history.filter(j=>j.status==='completed').slice(-6).map(j=>{
     const reference=local&&referenceTo(file(j.id));
     return reference?{reference}:{question:j.text,summary:j.reply?.summary,targets:j.targets,recommendations:j.reply?.recommendations};

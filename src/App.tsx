@@ -2,6 +2,7 @@ import {withAnalysisReadDeadline} from './lib/analysis-read-probe.mjs';
 import {recordApiResponse} from './lib/assistant-diagnostics.mjs';
 import {createInflightRequests} from './lib/inflight-requests.mjs';
 import {useCallback,useEffect,useState,useRef} from 'react';
+import {UserPermissions} from './UserPermissions';
 import {InputData} from './InputData';
 import {appPath} from './app-path';
 import {usePraetorEmbedded} from './praetor-embedded';
@@ -40,5 +41,5 @@ export default function App(){
  },[requests]);
  useIssueAssistantBridge(api);
  useEffect(()=>{let live=true;api('/session').then(s=>{if(live)setSession(s);}).catch(e=>{if(live)setMessage(e.message);});return()=>{live=false;};},[api]);
- return <div className="app-shell"><header className={'topbar '+(embedded?'embedded-topbar':'')}><div className="brandmark">APS</div><div className="brand"><b>APS · 排程工作台</b></div><div className="workbook-navigation-host" ref={setNavigationHost}/><div className="top-status"><i/>预览环境</div></header><main>{message&&<div className="toast" role="status"><span>{message}</span><button aria-label="关闭提示" onClick={()=>setMessage('')}>×</button></div>}<InputData navigationHost={navigationHost} api={api} canWrite={session.canWrite} canExport={session.canExport} reason={reason} startupResult={startupResult} previewWorkflow={previewWorkflow}/></main><footer>APS 排程工作台 · 演示数据仅用于软件验证</footer></div>;
+ return <div className="app-shell"><header className={'topbar '+(embedded?'embedded-topbar':'')}><div className="brandmark">APS</div><div className="brand"><b>APS · 排程工作台</b></div><div className="workbook-navigation-host" ref={setNavigationHost}/><UserPermissions api={api}/><div className="top-status"><i/>预览环境</div></header><main>{message&&<div className="toast" role="status"><span>{message}</span><button aria-label="关闭提示" onClick={()=>setMessage('')}>×</button></div>}<InputData navigationHost={navigationHost} api={api} canWrite={session.canWrite} canExport={session.canExport} reason={reason} startupResult={startupResult} previewWorkflow={previewWorkflow}/></main><footer>APS 排程工作台 · 演示数据仅用于软件验证</footer></div>;
 }

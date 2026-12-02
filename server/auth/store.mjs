@@ -94,6 +94,13 @@ export function openStore(dataDir) {
       delete state.members[key]; save(); return true;
     },
 
+    ensureWorkspaceMember(key,name) { reload();
+      if(state.members[key])return state.members[key];
+      if(typeof key!=='string'||!/^[^#]+#[^#]+$/.test(key))throw Error('invalid member subject');
+      state.members[key]={role:'member',status:'active',name:name||null,since:nowIso(),by:'workspace-membership'};
+      save();return state.members[key];
+    },
+
     // ---- invitations -------------------------------------------------------
     /**
      * An invitation is the app's own record: who it is meant for (free text,
@@ -152,7 +159,7 @@ export function openStore(dataDir) {
   };
   // Single-host example, not a distributed DB. Fail fast on contention: the
   // caller may retry. Never steal a lock by age (a suspended writer may resume).
-  for (const action of ['initFirstAdmin', 'setRole', 'setExport', 'approve', 'remove', 'createInvite', 'revokeInvite', 'acceptInvite']) {
+  for (const action of ['ensureWorkspaceMember', 'initFirstAdmin', 'setRole', 'setExport', 'approve', 'remove', 'createInvite', 'revokeInvite', 'acceptInvite']) {
     const mutate = store[action];
     store[action] = (...args) => {
       const lock = `${file}.lock`;
