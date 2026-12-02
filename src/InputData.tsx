@@ -43,15 +43,17 @@ const workbenchRunPath=(id:string)=>'/workbooks/runs/'+encodeURIComponent(id)+'?
 const DEFAULT_DATASET_ID='APS-UAT04-HAM-MINUTE-202611-R1';
 export function InputData({api,canWrite,canExport,reason,navigationHost,startupResult,previewWorkflow}:Props&{startupResult?:{datasetId:string;runId:string;contextKey?:string};previewWorkflow?:boolean}){
  const contextKey=startupResult?.contextKey;
+ const [assistantOpenSignal,setAssistantOpenSignal]=useState(0);
+ const [assistantSelection,setAssistantSelection]=useState<{datasetId:string;runId:string}>();
  const [workspaceReturn,setWorkspaceReturn]=useState(readWorkspaceReturn);
  const [issueLaunch]=useState(readIssueWorkspaceLaunch);
  useEffect(()=>{if(workspaceReturn)clearWorkspaceReturn();},[workspaceReturn]);
  const [datasetId,setDatasetId]=useState(()=>startupResult?.datasetId||readWorkbenchContext(contextKey).datasetId||DEFAULT_DATASET_ID);
  const [entryPage,setEntryPage]=useState<Page>(issueLaunch?'issues':workspaceReturn?.page||(startupResult&&!previewWorkflow?'result':'workflow'));
- const startupRunId=entryPage==='result'&&startupResult?.datasetId===datasetId?startupResult?.runId:undefined;
- return <DatasetWorkbench key={datasetId} {...{api,canWrite,canExport,reason,navigationHost,datasetId,entryPage,contextKey,startupRunId,workspaceReturn,issueLaunch}} onSelectDataset={(id,page='import')=>{if(page!==workspaceReturn?.page)setWorkspaceReturn(undefined);setEntryPage(page);setDatasetId(id);}}/>;
+ const startupRunId=assistantSelection&&assistantSelection.datasetId===datasetId?assistantSelection.runId:entryPage==='result'&&startupResult?.datasetId===datasetId?startupResult?.runId:undefined;
+ return <DatasetWorkbench key={datasetId} {...{api,canWrite,canExport,reason,navigationHost,datasetId,entryPage,contextKey,startupRunId,workspaceReturn,issueLaunch,assistantOpenSignal,setAssistantOpenSignal}} onSelectDataset={(id,page='import',runId)=>{if(runId)setAssistantSelection({datasetId:id,runId});else setAssistantSelection(undefined);if(page!==workspaceReturn?.page)setWorkspaceReturn(undefined);setEntryPage(page);setDatasetId(id);}}/>;
 }
-function DatasetWorkbench({api,canWrite,canExport,reason,navigationHost,datasetId,entryPage,contextKey,startupRunId,workspaceReturn,issueLaunch,onSelectDataset}:Props&{datasetId:string;entryPage:Page;contextKey?:string;startupRunId?:string;workspaceReturn:ReturnType<typeof readWorkspaceReturn>;issueLaunch?:IssueWorkspaceLaunch;onSelectDataset:(id:string,page?:Page)=>void}){
+function DatasetWorkbench({api,canWrite,canExport,reason,navigationHost,datasetId,entryPage,contextKey,startupRunId,workspaceReturn,issueLaunch,assistantOpenSignal,setAssistantOpenSignal,onSelectDataset}:Props&{datasetId:string;entryPage:Page;contextKey?:string;startupRunId?:string;workspaceReturn:ReturnType<typeof readWorkspaceReturn>;issueLaunch?:IssueWorkspaceLaunch;assistantOpenSignal:number;setAssistantOpenSignal:(next:number|((value:number)=>number))=>void;onSelectDataset:(id:string,page?:Page,runId?:string)=>void}){
  const savedContext=useRef(readWorkbenchContext(contextKey)).current;
  const initial=savedContext.datasetId===datasetId?savedContext:{};
  const [solverSelection,setSolverSelection]=useState<SolverSelection>({solver:'basic'}),[solverDetails,setSolverDetails]=useState<any>(),[copiedDemandIds,setCopiedDemandIds]=useState<string[]|undefined>(Array.isArray(initial.selectedDemandIds)?initial.selectedDemandIds:undefined),[copiedCurrentMinute,setCopiedCurrentMinute]=useState<number|undefined>(Number.isSafeInteger(initial.currentMinute)?initial.currentMinute:undefined);
@@ -62,7 +64,6 @@ function DatasetWorkbench({api,canWrite,canExport,reason,navigationHost,datasetI
  const [page,setPage]=useState<Page>(entryPage),[checkedScope,setReady]=useState<any>(),[importBusy,setImportBusy]=useState(false),[parameterBusy,setParameterBusy]=useState(false),[library,setLibrary]=useState<any>(),[selectedVersion,setSelectedVersion]=useState<number>(),[parameterLocator,setParameterLocator]=useState<{record:string;sequence:number}>(),[maintenance,setMaintenance]=useState<MaintenanceTarget>(),[businessOpened,setBusinessOpened]=useState(false),[parametersOpened,setParametersOpened]=useState(false);
  const [urgentGuard,setUrgentGuard]=useState<UrgentDraftGuard>(),[parameterUrgentGuard,setParameterUrgentGuard]=useState<UrgentDraftGuard>(),[pendingPage,setPendingPage]=useState<Page>();
  const [selectedIssue,setSelectedIssue]=useState(issueLaunch?.id??(workspaceReturn?.page==='issues'?workspaceReturn.id:undefined));
- const [assistantOpenSignal,setAssistantOpenSignal]=useState(0);
  const navigationDirty=!!urgentGuard?.dirty||!!parameterUrgentGuard?.dirty;
  function navigate(next:Page){if(next!==page&&navigationDirty){setPendingPage(next);return;}setPage(next);}
  useEffect(()=>{if(!navigationDirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[navigationDirty]);
@@ -290,6 +291,13 @@ function DatasetWorkbench({api,canWrite,canExport,reason,navigationHost,datasetI
   </div>}
   {detail&&page==='business'&&drafts.length>0&&<details><summary>模拟补单草稿（{drafts.length}）</summary><WorkbookDrafts drafts={drafts} draftEdit={draftEdit} canWrite={writable} datasetId={datasetId} version={detail.version} currentDay={current} api={api} perform={perform} onEdit={setDraftEdit} onSaved={load}/></details>}
   <ScheduleAnalysis key={planId} openSignal={assistantOpenSignal} api={api} run={run?.result?run:undefined} planId={planId} pageLabel={pageLabels[page]}
+   datasets={sets} selectionDisabled={busy||importBusy||parameterBusy||navigationDirty||runActive}
+   onSelectContext={next=>{
+    if(navigationDirty||busy||importBusy||parameterBusy||runActive)return;
+    setAssistantOpenSignal(n=>n+1);
+    if(next.datasetId!==datasetId)onSelectDataset(next.datasetId,'result',workbookPlanId(next));
+    else{manualRun.current=true;setRun(next);setStage('A5');}
+   }}
    planLabel={run?.result?workbookPlanLabel(run):undefined} onSelectPlan={()=>navigate(detail?'workflow':'import')}
    onRun={next=>{beforeAssistantResult.current?.(next);receiveResultRun(next);}}/>
   <IssueReport api={api} context={{page:pageLabels[page],datasetId:detail?.id,...(run?.result?{runId:run.id,planLabel:workbookPlanLabel(run)}:{}),

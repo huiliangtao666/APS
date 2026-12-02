@@ -5,6 +5,7 @@ import {apiResponseMetadata,diagnosticError,sanitizeDiagnostic} from './lib/assi
 import {assistantImageLimit,assistantImageTotalBytes,isAssistantImageType,encodeImage} from './lib/assistant-images';
 import {requestsImmediatePlan} from './lib/assistant-plan-intent';
 import {equipmentContextUrl,type QueryApi,type QueryIdentity} from './QueryReportsTypes';
+import {AssistantContextPicker,type AssistantDataset} from './AssistantContextPicker';
 import {AgentIcon,ScreenshotPreview} from './AssistantVisuals';
 import './ScheduleAnalysis.css';
 import type {RuleChange,RuleImpact,RuleLibraryReceipt} from './RuleChangeProposal';
@@ -209,7 +210,8 @@ export function ScheduleAssistantDiagnostics({identity,pageLabel,planLabel,curre
  </section>;
 }
 type SelectedRun={id:string;datasetId:string;version:number;inputHash:string;resultHash:string};
-export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPlan,onRun,openSignal=0}:{api:QueryApi;run?:SelectedRun;planId:string;pageLabel:string;planLabel?:string;onSelectPlan:()=>void;onRun:(run:any)=>void;openSignal?:number}){
+export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPlan,onRun,onSelectContext,datasets=[],selectionDisabled=false,openSignal=0}:{api:QueryApi;datasets?:AssistantDataset[];selectionDisabled?:boolean;onSelectContext?:(run:any)=>void;run?:SelectedRun;planId:string;pageLabel:string;planLabel?:string;onSelectPlan:()=>void;onRun:(run:any)=>void;openSignal?:number}){
+ const [contextRuns,setContextRuns]=useState<any[]>([]);
  const [opened,setOpened]=useState(false),[minimized,setMinimized]=useState(false);
  const [workspaceId,setWorkspaceId]=useState(savedWorkspace),[workspaces,setWorkspaces]=useState<WorkspaceOption[]>([]);
  const workspaceGeneration=useRef(0);
@@ -235,8 +237,17 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
    window.dispatchEvent(new CustomEvent('aps-rules-knowledge-updated'));
   }
  },[turns]);
+ const onSelectContextRef=useRef(onSelectContext);
+ onSelectContextRef.current=onSelectContext;
  const onRunRef=useRef(onRun);
  onRunRef.current=onRun;
+ useEffect(()=>{
+  if(!opened||!onSelectContextRef.current)return;
+  let live=true;
+  api('/workbooks/runs?summary=1').then(items=>{if(live)setContextRuns(items);})
+   .catch(e=>{if(live)showError(e,'打开排程');});
+  return()=>{live=false;};
+ },[opened,refresh,api]);
  const currentRunId=run?.id,inputHash=run?.inputHash,resultHash=run?.resultHash;
  const contextPath=run?equipmentContextUrl({datasetId:run.datasetId,version:run.version,runId:run.id}):undefined;
  const identity=loadedContext?.path===contextPath&&loadedContext?.identity?.inputHash===inputHash&&loadedContext?.identity?.resultHash===resultHash?loadedContext?.identity:undefined;
@@ -520,7 +531,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
     onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();minimizeWindow();}}}>
    <header onPointerDown={e=>{if(!(e.target as HTMLElement).closest('button,select,label'))beginGesture(e,'move');}}>
     <div className="aps-ai-window-title" tabIndex={0} role="group" aria-label="移动AI助手窗口，使用方向键" title="拖动标题移动窗口" onKeyDown={e=>adjustWithArrowKey(e,'move')}>
-     <AgentIcon/><div><h2 id={title}>AI排程助手</h2><p>{pageLabel}{planLabel&&<> · {planLabel}</>}</p></div>
+     <AgentIcon/><h2 id={title}>AI排程助手</h2>
     </div>
     <div className="aps-ai-window-actions">
      <button type="button" aria-label="刷新对话" title="刷新对话" onClick={recheck}><ToolbarIcon name="refresh"/></button>
@@ -528,13 +539,20 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
       onClick={()=>showPanel(panel==='chat'?'diagnostics':'chat')}><ToolbarIcon name="diagnostics"/></button>
      <button type="button" aria-label="最小化" title="最小化（Esc）" onClick={minimizeWindow}><ToolbarIcon name="minimize"/></button>
     </div>
-    <label className="aps-ai-workspace-picker">工作区
-     <select value={workspaceId||connection?.workspace?.id||''} disabled={busy||!workspaces.length}
-      onChange={e=>{if(!sending.current)changeWorkspace(e.target.value);}}>
-      {!(workspaceId||connection?.workspace?.id)&&<option value="">{workspaces.length?'选择工作区':'正在读取…'}</option>}
-      {workspaces.map(item=><option key={item.id} value={item.id} disabled={!item.linked}>{item.id}{item.linked?'':'（未接通）'}</option>)}
-     </select>
-    </label>
+    <AssistantContextPicker datasets={datasets} runs={contextRuns} run={run} planId={planId}
+     workspaces={workspaces} workspaceId={workspaceId||connection?.workspace?.id||''}
+     disabled={busy||active||selectionDisabled} onWorkspace={next=>{if(!sending.current)changeWorkspace(next);}}
+     onRun={onSelectContext?async id=>{
+      if(sending.current||busy||active||selectionDisabled)return;
+      setBusy(true);
+      try{
+       const next=await checkedApi('打开排程','/workbooks/runs/'+encodeURIComponent(id)+'?view=workbench&current=1');
+       if(!next?.result)throw Error('该排程尚无可用结果，请选择其他数据集或排程。');
+       if(alive.current)onSelectContextRef.current?.(next);
+      }catch(e){if(alive.current)showError(e,'打开排程');}
+      finally{if(alive.current)setBusy(false);}
+     }:undefined}/>
+
    </header>
    {panel==='diagnostics'?
     <ScheduleAssistantDiagnostics identity={identity??{...run,runId:currentRunId}} pageLabel={pageLabel} planLabel={planLabel} currentRunId={currentRunId} connection={connection}

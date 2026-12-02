@@ -25,7 +25,7 @@ function hooks(file,exportName,props){
  }
  const sessionStorage={getItem:()=>null,setItem:()=>{}};
  vm.runInNewContext(compiled,{exports:module.exports,require,module,URLSearchParams,sessionStorage,window:{setTimeout:()=>1,clearTimeout:()=>{},addEventListener(){},removeEventListener(){}}});
- const h={props,exports:module.exports,all:()=>nodes(tree),text:()=>text(tree),find(pred){const x=h.all().find(pred);assert.ok(x,'missing element');return x;},button(label){return h.find(n=>n.type==='button'&&text(n)===label);},component(name){return h.find(n=>n.type===name);},async flush(){for(let i=0;i<25;i++){if(dirty){cursor=0;dirty=false;tree=module.exports[exportName](h.props);if(exportName==='InputData'&&tree.type?.name==='DatasetWorkbench')tree=tree.type(tree.props);}for(const e of effects.splice(0))e();await Promise.resolve();await Promise.resolve();}assert.equal(dirty,false);},update(p){h.props={...h.props,...p};dirty=true;},cleanup(){for(const c of cleanups)c?.();}};
+ const h={props,exports:module.exports,all:()=>nodes(tree),text:()=>text(tree),find(pred){const x=h.all().find(pred);assert.ok(x,'missing element');return x;},button(label){return h.find(n=>n.type==='button'&&text(n)===label);},component(name){return h.find(n=>n.type===name);},async flush(){for(let i=0;i<25;i++){if(dirty){cursor=0;dirty=false;tree=module.exports[exportName](h.props);if(exportName==='InputData'&&tree.type?.name==='DatasetWorkbench'){h.workbenchProps=tree.props;tree=tree.type(tree.props);}}for(const e of effects.splice(0))e();await Promise.resolve();await Promise.resolve();}assert.equal(dirty,false);},update(p){h.props={...h.props,...p};dirty=true;},cleanup(){for(const c of cleanups)c?.();}};
  return h;
 }
 async function emptyWorkbench(){
@@ -53,4 +53,22 @@ test('one shared assistant stays present across original and collaboration pages
  h.component('AiCollaboration').props.onOpenAssistant();await h.flush();
  assert.equal(h.component('ScheduleAnalysis').props.openSignal,prior+1);
  assert.ok(calls.every(call=>!call.body),'navigation never submits work');h.cleanup();
+});
+
+test('assistant selection updates the active plan and carries dataset selection across remounts',async()=>{
+ const {h,calls}=await emptyWorkbench();
+ const prior=h.component('ScheduleAnalysis').props.openSignal;
+ const selected={id:'HEADER-PLAN',datasetId:ID,version:2,status:'partial',result:{},inputHash:'INPUT',resultHash:'RESULT'};
+ h.component('ScheduleAnalysis').props.onSelectContext(selected);await h.flush();
+ assert.equal(h.component('ScheduleAnalysis').props.run,selected);
+ assert.equal(h.component('ScheduleAnalysis').props.openSignal,prior+1);
+ assert.equal(h.component('ScheduleAnalysis').props.planId,'HEADER-PLAN');
+ // Cross-dataset navigation must seed the new keyed workbench with the chosen plan.
+ h.component('ScheduleAnalysis').props.onSelectContext({...selected,id:'NEW-HEAD',datasetId:'OTHER',assistantSourceRunId:'ROOT-PLAN'});await h.flush();
+ assert.equal(h.workbenchProps.datasetId,'OTHER');
+ assert.equal(h.workbenchProps.startupRunId,'ROOT-PLAN');
+ assert.equal(h.workbenchProps.entryPage,'result');
+ assert.equal(h.workbenchProps.assistantOpenSignal,prior+2);
+ assert.ok(calls.every(call=>!call.body),'context selection never writes business data');
+ h.cleanup();
 });

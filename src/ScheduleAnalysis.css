@@ -14,23 +14,26 @@
 
 .schedule-ai-recovery{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 0;flex:none}.schedule-ai-recovery button{background:#205b77;color:#fff;border:1px solid #205b77;border-radius:4px;padding:6px 10px;white-space:nowrap}.schedule-ai-recovery small{font-size:11px;color:#64748b}
 
-.aps-ai-window{position:fixed;inset:auto max(16px,env(safe-area-inset-right)) 16px auto;box-sizing:border-box;width:min(510px,calc(100vw - 32px));height:min(690px,calc(100dvh - 90px));min-width:min(340px,calc(100vw - 16px));min-height:min(360px,calc(100dvh - 16px));z-index:150;display:flex;flex-direction:column;overflow:hidden;background:#fff;color:#183247;border:1px solid #cbdce5;border-radius:14px;box-shadow:0 18px 56px #173c592d;font-size:13px}
+.aps-ai-window{container-name:aps-assistant;container-type:inline-size;position:fixed;inset:auto max(16px,env(safe-area-inset-right)) 16px auto;box-sizing:border-box;width:min(510px,calc(100vw - 32px));height:min(690px,calc(100dvh - 90px));min-width:min(340px,calc(100vw - 16px));min-height:min(360px,calc(100dvh - 16px));z-index:150;display:flex;flex-direction:column;overflow:hidden;background:#fff;color:#183247;border:1px solid #cbdce5;border-radius:14px;box-shadow:0 18px 56px #173c592d;font-size:13px}
 .aps-ai-window[hidden]{display:none}
-.aps-ai-window>header{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;padding:12px 14px 12px 22px;border-bottom:1px solid #e2eaf0;background:#f7fafc;cursor:grab;touch-action:none;user-select:none}
+.aps-ai-window>header{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;justify-content:space-between;padding:8px 10px 8px 22px;border-bottom:1px solid #e2eaf0;background:#f7fafc;cursor:grab;touch-action:none;user-select:none}
 .aps-ai-window>header:active{cursor:grabbing}
-.aps-ai-window-title{display:flex;align-items:center;gap:9px;flex:1 1 126px;min-width:0;border-radius:4px}
+.aps-ai-window-title{display:flex;align-items:center;gap:7px;flex:0 0 auto;min-width:0;border-radius:4px}
 .aps-ai-agent{display:block;flex:none;width:32px;height:32px;border-radius:9px;background:#dff1f7}
-.aps-ai-window-actions{display:flex;flex:none;gap:6px;margin-left:auto}
-.aps-ai-workspace-picker{display:flex;flex:1 1 100%;align-items:center;gap:9px;color:#456378;cursor:default}
-.aps-ai-workspace-picker select{max-width:100%;min-width:105px;padding:4px 7px;background:#fff;border:1px solid #c6d8e3;border-radius:6px;color:#214b64;font:inherit}
+.aps-ai-window-actions{display:flex;flex:none;gap:4px;margin-left:auto}
+.aps-ai-context-pickers{display:flex;flex:1 1 270px;min-width:0;align-items:center;gap:8px;order:1;cursor:default}
+.aps-ai-context-picker{display:flex;flex:1 1 110px;min-width:0;align-items:center;gap:5px;color:#456378;font-size:12px;white-space:nowrap}
+.aps-ai-context-picker select{width:100%;min-width:0;padding:4px 5px;background:#fff;border:1px solid #c6d8e3;border-radius:6px;color:#214b64;font:inherit;text-overflow:ellipsis;touch-action:manipulation;user-select:auto}
+.aps-ai-dataset-picker{flex:2 1 150px}
+.aps-ai-window-actions{order:2}
 .aps-ai-window h2,.aps-ai-window h3,.aps-ai-window p{margin:0}
 .aps-ai-window h2{font-size:17px;font-weight:700}
 .aps-ai-window>header p{font-size:11px;color:#5f7586;margin-top:3px}
 .aps-ai-window button{border:1px solid #c6d8e3;border-radius:6px;background:white;color:#214b64;padding:6px 9px;font:inherit;cursor:pointer}
-.aps-ai-window .aps-ai-window-actions button{display:grid;place-items:center;width:36px;height:36px;padding:0}
+.aps-ai-window .aps-ai-window-actions button{display:grid;place-items:center;width:30px;height:30px;padding:0}
 .aps-ai-window .aps-ai-window-actions button:hover:not([aria-pressed=true]){background:#eaf4f8;border-color:#a9c5d4}
 .aps-ai-window button:disabled{opacity:.5;cursor:default}
-.aps-ai-window button:focus-visible,.aps-ai-window textarea:focus-visible,.aps-ai-workspace-picker select:focus-visible,.aps-ai-window-title:focus-visible,.aps-ai-window-restore:focus-visible{outline:2px solid #3b829f;outline-offset:2px}
+.aps-ai-window button:focus-visible,.aps-ai-window textarea:focus-visible,.aps-ai-context-picker select:focus-visible,.aps-ai-window-title:focus-visible,.aps-ai-window-restore:focus-visible{outline:2px solid #3b829f;outline-offset:2px}
 .aps-ai-window .aps-ai-resize-handle{position:absolute;z-index:1;width:24px;height:24px;padding:0;border:0;border-radius:4px;background:transparent;cursor:nwse-resize;touch-action:none}
 .aps-ai-resize-handle::before{content:"";position:absolute;right:4px;bottom:4px;width:13px;height:13px;background:repeating-linear-gradient(135deg,transparent 0 3px,#7193a7 3px 4px);clip-path:polygon(100% 0,100% 100%,0 100%);pointer-events:none}
 .aps-ai-resize-top-left{top:1px;left:1px;transform:rotate(180deg)}
@@ -85,6 +88,14 @@
 .aps-ai-debug-error{margin:0 0 12px;padding:7px 9px;border:1px solid #efc9c9;border-radius:6px;background:#fff5f5;color:#962e2e;overflow-wrap:anywhere}
 .aps-ai-debug-error h3{color:inherit}
 .aps-ai-debug>p+button,.aps-ai-window .aps-ai-view-diagnostics{margin-top:6px}
+@container aps-assistant (max-width:620px){
+ .aps-ai-window>header{gap:6px}
+ .aps-ai-window-title{gap:5px}.aps-ai-window h2{font-size:15px}.aps-ai-agent{width:26px;height:26px}
+ .aps-ai-context-pickers{flex-basis:190px;gap:6px}.aps-ai-context-picker{flex-basis:72px}.aps-ai-dataset-picker{flex-basis:108px}
+ .aps-ai-context-picker>span{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .aps-ai-window .aps-ai-window-actions button{width:26px;height:28px}
+}
+@container aps-assistant (max-width:430px){.aps-ai-context-pickers{order:3;flex-basis:100%}.aps-ai-context-picker>span{position:static;width:auto;height:auto;margin:0;overflow:visible;clip-path:none}}
 @media(max-width:580px){.aps-ai-window{inset:auto 8px 8px;width:auto;height:min(690px,calc(100dvh - 24px));border-radius:10px}}
 /* Business rule proposals remain readable inside the assistant conversation. */
 .aps-ai-rule-proposal { margin: 14px 0; padding: 12px; border: 1px solid #ccdce8; border-radius: 8px; background: #f7faff; line-height: 1.7; }
