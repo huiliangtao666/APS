@@ -15,7 +15,7 @@ export function workbookRunSummary(run){
  const result=pick(run,['id','model','datasetId','version','createdAt','status','inputHash','resultHash','failure','deletedAt',
   'assistantAppliedAt','assistantSourceRunId','assistantParentRunId','assistantJobId','assistantPlanCreatedAt']);
  if(run.solver)result.solver=pick(run.solver,['requested','actual','status','durationMs']);
- if(run.planRevision)result.planRevision=pick(run.planRevision,['baseVersion','number','label','planId','rootRunId','previousRunId','runId','scope','reason','at']);
+ if(run.planRevision)result.planRevision=pick(run.planRevision,['baseVersion','number','label','planId','rootRunId','previousRunId','runId','scope','reason','at','actor']);
  return result;
 }
 const meta=value=>{const {parameterBindings,...rest}=value;return rest;};

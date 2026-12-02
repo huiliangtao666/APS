@@ -47,3 +47,14 @@
 .app-shell .input-workspace .equipment-schedule .equipment-filter-picker>.qr-select-panel{position:fixed;z-index:1200;box-sizing:border-box;width:308px;max-width:calc(100vw - 16px);max-height:calc(100vh - 24px);overflow:auto;margin:0}
 @media(max-width:700px){.app-shell .input-workspace .workbook-result-summary>.result-metrics{overflow-x:auto}.app-shell .input-workspace .result-metrics>div{flex:1 0 200px}.app-shell .workbook-page-toolbar .workbook-run-picker{flex-basis:200px;min-width:140px}}
 .app-shell .input-workspace .equipment-schedule .qr-filter-line>.qr-actions{position:sticky;right:0;z-index:2;background:white;padding-left:4px;box-shadow:-4px 0 5px #ffffffd9}
+
+.workbook-history-expandable>summary{display:block;position:relative;cursor:pointer;padding-right:74px;list-style:none}
+.workbook-history-expandable>summary::-webkit-details-marker{display:none}
+.workbook-history-expandable>summary>.history-show,.workbook-history-expandable>summary>.history-hide{position:absolute;right:0;top:0;color:#276580;font-size:12px;text-decoration:underline}
+.workbook-history-expandable>summary>.history-hide,.workbook-history-expandable[open]>summary>.history-show{display:none}
+.workbook-history-expandable[open]>summary>.history-hide{display:inline}
+.workbook-history-breakdown{border-top:1px solid #d5e3ec;margin-top:12px;padding-top:10px}
+.workbook-history-breakdown>label{display:block;margin-top:10px}.workbook-history-breakdown select{max-width:100%;padding:4px 6px;border:1px solid #bfd3e1;border-radius:4px;background:#fff;color:inherit;font:inherit}
+.workbook-history-scroll{max-width:100%;overflow:auto}.workbook-history-scroll>table{min-width:600px}.workbook-history-breakdown td{vertical-align:top;overflow-wrap:anywhere}.workbook-history-breakdown td small{display:block;color:#5f7685}.workbook-history-breakdown td:last-child{max-width:320px}
+.workbook-history-breakdown td details>summary{cursor:pointer;white-space:nowrap;color:#276580}.workbook-history-breakdown h4{font-size:13px;margin:10px 0 4px}
+.workbook-history-pages{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:10px}

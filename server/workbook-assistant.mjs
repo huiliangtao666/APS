@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {historyUserId} from './workbook-history-details.mjs';
 import {createHash,createHmac,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {praetorActor,readPraetorIdentityConfig,requireHuman} from '@praetor/lite-app-server';
 import {openStore,subjectKey} from './auth/store.mjs';
@@ -625,12 +626,14 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   acceptResult({...received,replyStats:runStatistics(reply,job.createdAt,receivedAt)},result);
   res.sendStatus(204);
  });
- function changeConfirmation(run){
+ function confirmedChangeJob(run){
   if(!run?.assistantJobId)return;
   const job=read(run.assistantJobId);
   if(!job||job.approvalId!==job.id||!job.confirmedAt||job.identity?.datasetId!==run.datasetId||job.identity?.version!==run.version||
      job.identity?.runId!==run.assistantParentRunId||job.reply?.runId!==run.id||job.reply?.applied!==true)return;
-  return conversationText(job);
+  return job;
  }
- return {register,callback,status,changeConfirmation};
+ const changeConfirmation=run=>{const job=confirmedChangeJob(run);return job&&conversationText(job);};
+ const changeUserId=run=>historyUserId(confirmedChangeJob(run)?.actor);
+ return {register,callback,status,changeConfirmation,changeUserId};
 }

@@ -166,7 +166,7 @@ export function registerUrgentOrders(router,ctx){
   if(action==='adopt'&&r.candidateState!=='adopted'){
    const stale=candidateStaleness(ctx,s,p,r);if(stale.stale)throw urgentError('URGENT_CANDIDATE_STALE',stale.reasons.join('；')+'，请重查后再采用',{},409);
    const check=verifyWorkbookPlan(refreshDerived(cloneForParameters(d),r.selection.startDay),r.result);if(check.status!=='pass'||check.notChecked?.length)throw urgentError('URGENT_CONFIRM_BLOCKED','关键约束或检查未通过，不能采用',{issues:check.issues});
-   appendWorkbookPlanVersion(p,r,d);
+   appendWorkbookPlanVersion(p,r,d,undefined,{actor:actorKey(req)});
   }
   r.candidateState=({save:'saved',discard:'discarded',adopt:'adopted'})[action];audit(s,req,'urgent_candidate_'+action,{runId:r.id,planId:p.id});write(s);res.json({state:r.candidateState,plan:publicPlan(p),externalDispatch:false});
  }));

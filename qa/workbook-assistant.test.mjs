@@ -345,7 +345,7 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.equal(current.id,saved.id);
  const historyUrl='/workbooks/runs/'+runId+'/assistant-changes';
  const changes=await (await request(historyUrl)).json();
- assert.deepEqual(changes.changes,[{id:saved.id,at:saved.assistantAppliedAt,source:'assistant'}]);
+ assert.deepEqual(changes.changes,[{id:saved.id,at:saved.assistantAppliedAt,source:'assistant',modifierUserId:'admin'}]);
  const change=await (await request(historyUrl+'?changeId='+saved.id)).json();
  assert.deepEqual([...change.targets].sort(),targetIds);
  assert.equal(change.conversation[0].speaker,'user');assert.equal(change.conversation[0].text,'请按建议调整当前计划。');
@@ -354,6 +354,18 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.deepEqual(change.affectedDemands.map(item=>item.id).sort(),['N1','N3']);
  assert.equal(change.before.scheduled,2);
  assert.equal(change.after.scheduled,2);
+ assert.equal(change.modifierUserId,'admin');
+ assert.equal(assistant.changeUserId({...saved,assistantParentRunId:'unrelated-source'}),undefined);
+ assert.ok(!('breakdown' in change),'default detail stays compact');
+ const stateBeforeExpansion=fs.readFileSync(path.join(db,'state.json'),'utf8');
+ const expanded=await (await request(historyUrl+'?changeId='+saved.id+'&expand=1&modifierUserId=someone-else')).json();
+ assert.equal(expanded.modifierUserId,'admin','the requesting viewer or query cannot replace the recorded confirmer');
+ assert.equal(expanded.breakdown.available,true);
+ assert.deepEqual(expanded.breakdown.before,change.before);assert.deepEqual(expanded.breakdown.after,change.after);
+ assert.deepEqual(expanded.breakdown.demands.filter(row=>row.affected).map(row=>row.id).sort(),['N1','N3']);
+ assert.ok(expanded.breakdown.demands.some(row=>row.beforeTasks.length));
+ assert.equal(fs.readFileSync(path.join(db,'state.json'),'utf8'),stateBeforeExpansion,'expanding is read only');
+
  const source=JSON.parse(fs.readFileSync(path.join(db,'state.json'),'utf8'));
  assert.equal(source.runs.length,2);assert.equal(source.runs.find(r=>r.id===runId).resultHash,resultHash);
  const controller=new AbortController();
@@ -562,17 +574,17 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  const original=data.runs.find(run=>run.id===runId);
  const manualId=randomUUID(),capacityId=randomUUID(),unrelatedId=randomUUID();
  const manualAt='2090-01-01T00:00:00.000Z',capacityAt='2090-01-01T00:05:00.000Z';
- data.runs.unshift({...original,id:manualId},{...original,id:capacityId,planRevision:{label:'V1 CR1',at:capacityAt,previousRunId:manualId}},
+ data.runs.unshift({...original,id:manualId},{...original,id:capacityId,planRevision:{label:'V1 CR1',at:capacityAt,previousRunId:manualId,actor:'https://identity#capacity.user'}},
   {...original,id:unrelatedId});
- data.urgentPlans=[{datasetId:d.id,id:'linked',planVersions:[{runId:manualId,previousRunId:saved.id,at:manualAt},
+ data.urgentPlans=[{datasetId:d.id,id:'linked',planVersions:[{runId:manualId,previousRunId:saved.id,at:manualAt,actor:'https://identity#manual.user'},
   {runId:capacityId,previousRunId:manualId,at:capacityAt},{runId:unrelatedId,previousRunId:runId,at:manualAt}]}];
  fs.writeFileSync(path.join(db,'state.json'),JSON.stringify(data));
  const historyOfCapacity='/workbooks/runs/'+capacityId+'/assistant-changes';
  const inherited=await (await request(historyOfCapacity)).json();
  assert.deepEqual(inherited.changes,[
-  {id:capacityId,at:capacityAt,source:'capacity'},
-  {id:manualId,at:manualAt,source:'manual'},
-  {id:saved.id,at:saved.assistantAppliedAt,source:'assistant'},
+  {id:capacityId,at:capacityAt,source:'capacity',modifierUserId:'capacity.user'},
+  {id:manualId,at:manualAt,source:'manual',modifierUserId:'manual.user'},
+  {id:saved.id,at:saved.assistantAppliedAt,source:'assistant',modifierUserId:'admin'},
  ]);
  const manual=await (await request(historyOfCapacity+'?changeId='+manualId)).json();
  assert.equal(manual.source,'manual');

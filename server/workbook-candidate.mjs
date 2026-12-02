@@ -9,10 +9,10 @@ export function assignCapacityPlanRevision(p,r,version,{scope='plan',actor}={}){
 }
 // Shared explicit plan-version operation. Callers must first establish current
 // input/facts/condition identity and independently verify the frozen candidate.
-export function appendWorkbookPlanVersion(p,r,d,identity){
+export function appendWorkbookPlanVersion(p,r,d,identity,{actor}={}){
  p.planVersions??=[];
  const prior=p.planVersions.find(v=>v.runId===r.id);if(prior)return prior;
- const version={version:p.planVersions.length+1,previousRunId:p.headRunId,runId:r.id,inputHash:r.inputHash,resultHash:r.resultHash,workspaceIdentity:r.workspaceIdentity,scenarioIdentity:identity,...(d.urgentOrder?{batchIds:[...d.urgentOrder.batchIds]}:{}),at:new Date().toISOString()};
+ const version={version:p.planVersions.length+1,previousRunId:p.headRunId,runId:r.id,inputHash:r.inputHash,resultHash:r.resultHash,workspaceIdentity:r.workspaceIdentity,scenarioIdentity:identity,...(actor?{actor}:{}),...(d.urgentOrder?{batchIds:[...d.urgentOrder.batchIds]}:{}),at:new Date().toISOString()};
  p.planVersions.push(version);p.headRunId=r.id;
  for(const batch of p.batches||[])if(d.urgentOrder?.batchIds.includes(batch.id))batch.adoptedRunId=r.id;
  if(identity){p.scenarioBusinessBaseRef??=p.baseInputRef;p.inputHistory??=[];p.inputHistory.push({ref:p.baseInputRef,inputHash:p.inputHash,revision:p.revision});p.baseInputRef=r.inputRef;p.inputHash=r.inputHash;}

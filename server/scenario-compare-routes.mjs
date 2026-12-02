@@ -247,7 +247,7 @@ export function registerScenarioCompare(router,ctx){
    if(req.body.capacityScope&&!['plan','dataset'].includes(req.body.capacityScope))throw scError('CAPACITY_SCOPE','请选择当前计划或正式产能参数','capacityScope');
    const publication=req.body.capacityScope==='dataset'?prepareCapacityPublication(ctx,s,g,c,r,req.body,actorKey(req)):null;
    if(!g.linkedPlanId){s.urgentPlans??=[];s.urgentPlans.push(p);}
-   const version=appendWorkbookPlanVersion(p,r,input,{groupId:g.id,scenarioId:c.id,revision:c.revision,definitionHash:hash(g.definition),baseIdentity:g.baseIdentity});
+   const version=appendWorkbookPlanVersion(p,r,input,{groupId:g.id,scenarioId:c.id,revision:c.revision,definitionHash:hash(g.definition),baseIdentity:g.baseIdentity},{actor:actorKey(req)});
    if(g.purpose==='capacity-bottleneck')assignCapacityPlanRevision(p,r,version,{scope:req.body.capacityScope||'plan',actor:actorKey(req)});
    r.urgentPlanId=p.id;p.runs.push(r.id);g.adoptedPlanId=p.id;
    if(publication){(publication.dataset.parameterWorkspaces??={})[publication.entry.version]=publication.entry;r.capacityPublication=publication.receipt;audit(s,req,'capacity_parameters_published',{datasetId:r.datasetId,runId:r.id,version:publication.entry.version,parameterRevision:publication.entry.parameterRevision});}

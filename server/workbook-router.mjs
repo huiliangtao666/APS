@@ -149,7 +149,7 @@ export function createWorkbookRouter({dataDir,permission,actorKey,requestId,work
  registerWorkbookConversions(router,{read,write,dataset,audit,summary,handle,permission,persist,snapshot,meta,tableRefs});
  registerUrgentOrders(router,{read,readRun,readUrgentPlans,write,dataset,audit,permission,workerFactory,workers,persist,snapshot,meta,actorKey,solverEnvironment});
  registerScenarioCompare(router,{read,readMetadata,readRun,readUrgentPlans,readScenarioGroups,write,dataset,audit,permission,workerFactory,workers,persist,snapshot,meta,summary,tableRefs,actorKey,solverEnvironment,scenarioEnvironment});
- return registerOperations(router,{assistantChangeConfirmation:run=>workbookAssistant?.changeConfirmation?.(run),read,readMetadata,readRun,readRuns,readUrgentPlans,readOptimization,write,dataset,audit,summary,handle,permission,workerFactory,workers,persist,snapshot,meta,tableRefs,actorKey,solverEnvironment,deliveryTrialsDir:path.join(dir,'delivery-trials')});
+ return registerOperations(router,{assistantChangeConfirmation:run=>workbookAssistant?.changeConfirmation?.(run),assistantChangeUserId:run=>workbookAssistant?.changeUserId?.(run),read,readMetadata,readRun,readRuns,readUrgentPlans,readOptimization,write,dataset,audit,summary,handle,permission,workerFactory,workers,persist,snapshot,meta,tableRefs,actorKey,solverEnvironment,deliveryTrialsDir:path.join(dir,'delivery-trials')});
 }
 function rowKey(table,r){return table==='单位换算'?[r['物料编号'],r['换算前单位'],r['换算后单位']].join('|'):String(r[workbookSchema.tables[table]?.key]);}
 

@@ -15,8 +15,9 @@ import {algorithms,searchTimeoutMs} from './workbook-optimization.mjs';
 import {registerWorkbookOptimization} from './workbook-optimization-routes.mjs';
 import {currentWorkbookRuns,workbookPlanId,workbookRunSummary} from './workbook-read-metadata.mjs';
 import {workbookQueryContext} from './workbook-query-report-context.mjs';
+import {workbookHistoryDetails,historyUserId} from './workbook-history-details.mjs';
 import {workbookChangeConversation} from './workbook-change-conversation.mjs';
-function planChangeHistory(runs,head,plans){
+function planChangeHistory(runs,head,plans,userIdForAssistant){
  const byId=new Map(runs.filter(r=>r.datasetId===head.datasetId&&r.version===head.version).map(r=>[r.id,r]));
  const adopted=new Map(plans.filter(p=>p.datasetId===head.datasetId).flatMap(p=>p.planVersions||[]).map(v=>[v.runId,v]));
  const changes=[],seen=new Set();
@@ -24,7 +25,11 @@ function planChangeHistory(runs,head,plans){
   seen.add(run.id);
   const adoption=adopted.get(run.id),capacity=run.planRevision;
   const at=run.assistantAppliedAt||capacity?.at||adoption?.at;
-  if(at&&!run.deletedAt)changes.push({id:run.id,at,source:run.assistantAppliedAt?'assistant':capacity?'capacity':'manual'});
+  if(at&&!run.deletedAt){
+   const source=run.assistantAppliedAt?'assistant':capacity?'capacity':'manual';
+   const modifierUserId=source==='assistant'?userIdForAssistant?.(run):historyUserId(capacity?.actor||adoption?.actor||adoption?.planRevision?.actor);
+   changes.push({id:run.id,at,source,...(modifierUserId?{modifierUserId}:{})});
+  }
   run=byId.get(run.assistantParentRunId||capacity?.previousRunId||adoption?.previousRunId||run.assistantSourceRunId);
  }
  return changes.sort((a,b)=>b.at.localeCompare(a.at));
@@ -93,16 +98,21 @@ export function registerWorkbookRuns(router,ctx) {
   try{workbookQueryContext(ctx,{datasetId:head.datasetId,version:head.version,runId:head.id},ctx.actorKey(req));}
   catch(error){return res.status(error.status||409).json({error:error.code,message:'无法读取该排程的修改记录。'});}
   res.set('Cache-Control','no-store');
-  const revisions=planChangeHistory(runs,head,ctx.readUrgentPlans());
+  const revisions=planChangeHistory(runs,head,ctx.readUrgentPlans(),ctx.assistantChangeUserId);
   if(req.query.changeId===undefined)return res.json({planId,changes:revisions});
   const meta=revisions.find(r=>r.id===req.query.changeId);
   if(!meta)return res.status(404).json({error:'change_not_found',message:'未找到这笔历史修改。'});
   const revision=readRun(meta.id),outcome=revision?.assistantOutcome,change=revision?.assistantChange;
   const findings=outcome?.findings??(meta.source==='capacity'?['已采用瓶颈分析的排程结果。']:meta.source==='manual'?['用户已手工采用该排程结果。']:[]);
   const confirmation=meta.source==='assistant'?ctx.assistantChangeConfirmation?.(revision):undefined;
+  let breakdown;
+  if(req.query.expand==='1'){
+   const parentId=revision?.assistantParentRunId||revision?.planRevision?.previousRunId||ctx.readUrgentPlans().flatMap(plan=>plan.planVersions||[]).find(version=>version.runId===revision?.id)?.previousRunId;
+   breakdown=workbookHistoryDetails(parentId?readRun(parentId):undefined,revision,change,outcome);
+  }
   res.json({...meta,targets:change?.targets||[],before:change?.before,after:change?.after,
    conversation:workbookChangeConversation({source:meta.source,outcome,change,confirmation}),
-   findings,changedTasks:outcome?.changedTasks,affectedDemands:outcome?.affectedDemands||[]});
+   ...(breakdown?{breakdown}:{}),findings,changedTasks:outcome?.changedTasks,affectedDemands:outcome?.affectedDemands||[]});
  }));
  router.get('/runs/:id/replenishment-plans',permission('read'),handle((req,res)=>{
   const r=readRun(req.params.id);if(!r?.result)return res.status(404).json({error:'run_not_found'});const error=resultProblem(r);if(error)return res.status(409).json({error});const m=ctx.meta(readMetadata(),r.datasetId);if(!m)return res.status(404).json({error:'dataset_not_found'});
