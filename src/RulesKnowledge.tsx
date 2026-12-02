@@ -13,7 +13,7 @@ type Source={path:string;line:number;symbol:string;url:string;sha256:string;exce
 type Detail=Item&{details:string[];example?:string;examples?:string[];tags?:string[];inputOrigins:string[];snapshot:Snapshot;sources:Source[];maturity:Maturity;
  scope?:string;approval?:{proposalId:string;confirmationId:string;confirmedAt:string;approvedBy:string;action:string;relatedRuleId?:string};
  revisions?:{title:string;description:string[];scope?:string;revision:string;replacedAt:string}[];conflictResolution?:string;
- impact?:string;acceptance?:string[];
+ impact?:string;acceptance?:string[];metrics?:{referenceCount:number|null;scenarioCount:number;sourceFileCount:number};
  originSummary:{kind:string;label:string;count:number;description:string}[];observations:{id:string;title:string;details:string[];kind:string}[]};
 const endpoint='/collaboration/rules';
 
@@ -60,10 +60,16 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
    {listing&&<div className="ai-rules-pagination"><button type="button" disabled={loading||listing.page<=1} onClick={()=>setPage(listing.page-1)}>上一页</button><span>{listing.page} / {listing.pages}</span><button type="button" disabled={loading||listing.page>=listing.pages} onClick={()=>setPage(listing.page+1)}>下一页</button></div>}
   </aside>
   <article className="ai-column-detail" aria-label="规则与约束说明及来源">
-   {listing&&<p className="ai-notice">{listing.snapshot.method}</p>}
    {detailError&&<p role="alert">{detailError} <button type="button" onClick={()=>retry(n=>n+1)}>重试详情</button></p>}
    {!detail&&!detailError&&<p>{selection?'正在读取规则说明…':'从左侧选择规则查看详细说明和来源。'}</p>}
-   {detail&&<><header className="ai-record-header"><p>{label(listing?.groups,detail.category)} · 一句话规则</p><h2>{detail.title}</h2></header>
+   {detail&&<><header className="ai-record-header ai-rule-header"><h2>{detail.title}</h2>
+    <dl className="ai-rule-indicators" aria-label="本规则指标">
+     <div title={detail.maturity.confirmation+'；成熟度不代表本次验证通过。'}><dt>成熟度</dt><dd><span className={'ai-maturity-badge is-'+detail.maturity.level.toLowerCase()}>{detail.maturity.level}</span></dd></div>
+     <div title="已保存的已完成分析中明确关联本规则的次数，同一轮分析只计一次；确认入库、查看页面和重复回调不重复计数。仅统计结构化规则关联，未记录关联的自然语言提及不计入。"><dt>引用次数</dt><dd>{detail.metrics?.referenceCount==null?'—':detail.metrics.referenceCount+' 次'}</dd></div>
+     <div title="已关联的独立验证场景定义数，按来源位置去重，不代表场景已执行或已通过。"><dt>验证场景</dt><dd>{detail.metrics?detail.metrics.scenarioCount+' 个':'—'}</dd></div>
+     <div title="规则来源涉及的不同代码或配置文件数，同一文件的多处引用只计一份。"><dt>来源文件</dt><dd>{detail.metrics?detail.metrics.sourceFileCount+' 份':'—'}</dd></div>
+    </dl>
+   </header>
     <section className="ai-rule-explanation"><h3>业务说明</h3>{detail.details.map((line,index)=><p key={index}>{line}</p>)}</section>
     {detail.scope&&<p><strong>适用场景：</strong>{detail.scope}</p>}
     {detail.conflictResolution&&<p><strong>与已有规则的关系：</strong>{detail.conflictResolution}</p>}

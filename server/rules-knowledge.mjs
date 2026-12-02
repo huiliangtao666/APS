@@ -1,5 +1,6 @@
 import {ruleInventory} from './rules-inventory.generated.mjs';
 import {buildBusinessRules} from './rules-business.mjs';
+import {ruleMetrics} from './rules-metrics.mjs';
 import {ruleMaturity} from './rules-maturity.generated.mjs';
 
 const business=buildBusinessRules(ruleInventory),entries=business.entries.map(entry=>{
@@ -18,6 +19,7 @@ const searchable=new Map(entries.map(entry=>[entry.id,[entry.id,entry.title,...e
 const fail=(message,status=422)=>{throw Object.assign(Error(message),{status,code:'RULES_KNOWLEDGE_INPUT'});};
 const baseCatalog={entries,metadata,byId,searchable};
 export {entries as baseRuleEntries,metadata as baseRulesMetadata};
+export const retiredRuleIds=new Set(business.excluded.map(entry=>entry.id));
 export function createRuleCatalog(records,revision){
  const catalogMetadata={...metadata,snapshot:{...metadata.snapshot,ruleCount:records.length,catalogRevision:revision,
   sourceEntryCount:new Set(records.flatMap(e=>e.observations.map(o=>o.id))).size},
@@ -47,5 +49,5 @@ export function ruleDetails(id,catalog=baseCatalog){
  const {byId,metadata}=catalog;
  if(typeof id!=='string'||!/^([BR])-[a-f\d]{14}$/.test(id))fail('规则编号无效。');
  const entry=byId.get(id);if(!entry)fail('未找到此规则记录。',404);
- return {...entry,snapshot:metadata.snapshot};
+ return {...entry,snapshot:metadata.snapshot,metrics:ruleMetrics(entry)};
 }

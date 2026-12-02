@@ -75,7 +75,10 @@ test('rules list selects business details and sources, and filtering/searching s
   if(parsed.pathname==='/collaboration/rules')return listRules(Object.fromEntries(parsed.searchParams));
   return ruleDetails(parsed.pathname.split('/').at(-1));};
  const h=harness('RulesKnowledge.tsx','RulesKnowledge',api);await h.flush();
- assert.match(h.text(),/一句话规则/);assert.match(h.text(),/业务说明/);assert.match(h.text(),/规则源头/);
+ assert.doesNotMatch(h.text(),/一句话规则|按业务含义归纳现有代码/);
+ const indicators=h.find(node=>node.props['aria-label']==='本规则指标');
+ for(const label of ['成熟度','引用次数','验证场景','来源文件'])assert.ok(text(indicators).includes(label));
+ assert.match(text(indicators),/—/);assert.match(h.text(),/业务说明/);assert.match(h.text(),/规则源头/);
  const ruleButtons=h.all().filter(node=>node.type==='button'&&/^\d+\. /.test(text(node)));
  assert.equal(Number(text(ruleButtons[0]).split('.')[0]),84);
  assert.ok(ruleButtons.every((node,i)=>i===0||Number(text(ruleButtons[i-1]).split('.')[0])>Number(text(node).split('.')[0])));

@@ -173,3 +173,10 @@
 .ai-data-associations { border: 1px solid var(--ai-line); border-radius: 6px; margin: 10px 0; padding: 10px 12px; }
 .ai-data-associations ul { max-height: 320px; overflow-y: auto; margin: 10px 0; padding-left: 20px; }
 .ai-data-associations li { margin: 6px 0; }
+
+.ai-rule-header { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:12px 24px; padding-bottom:12px; }
+.ai-rule-header h2 { flex:1 1 350px; min-width:0; margin:0; line-height:1.5; }
+.ai-rule-indicators { display:flex; flex-wrap:wrap; gap:8px 18px; margin:0; padding:0; }
+.ai-rule-indicators>div { display:grid; gap:4px; text-align:center; min-width:54px; }
+.ai-rule-indicators dt { color:#617581; font-size:12px; font-weight:400; }
+.ai-rule-indicators dd { display:flex; justify-content:center; align-items:center; min-height:27px; margin:0; color:#244e62; font-size:14px; font-weight:600; }

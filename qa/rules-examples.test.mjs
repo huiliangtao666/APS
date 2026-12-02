@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {businessRuleExamples} from '../server/rules-business-examples.mjs';
-import {businessRuleContent} from '../server/rules-business-content.mjs';
+import {businessRuleContent,businessRuleDefinitions} from '../server/rules-business-content.mjs';
 import {listRules,ruleDetails} from '../server/rules-knowledge.mjs';
 
 test('every business rule has two distinct complete illustrations while retaining its original first example',()=>{
- assert.deepEqual(Object.keys(businessRuleExamples).sort(),businessRuleContent.map(entry=>entry.key).sort());
- const listing=listRules({limit:100});assert.equal(listing.total,84);
+ assert.deepEqual(Object.keys(businessRuleExamples).sort(),businessRuleDefinitions.map(entry=>entry.key).sort());
+ const listing=listRules({limit:100});assert.equal(listing.total,82);
  let count=0;
  for(const item of listing.items){
   const detail=ruleDetails(item.id),original=businessRuleContent.find(entry=>entry.key===detail.key);
@@ -16,7 +16,7 @@ test('every business rule has two distinct complete illustrations while retainin
   for(const example of detail.examples){assert.ok(example.length>20);assert.match(example,/。$/);}
   count+=detail.examples.length;
  }
- assert.equal(count,168);
+ assert.equal(count,164);
 });
 
 test('an illustration is searchable but cannot count as a confirmed verification scenario or maturity upgrade',()=>{

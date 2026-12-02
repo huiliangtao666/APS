@@ -32,6 +32,7 @@ for(const profile of maturityProfiles){
  const scenarios=profile.scenarios.map(resolveScene);
  if(!['L1','L2'].includes(profile.level)||(profile.level==='L2'&&!scenarios.length))throw Error('Unsupported maturity claim');
  for(const key of profile.keys){
+  if(!businessRuleContent.some(rule=>rule.key===key))continue;
   if(assessments[key])throw Error('Duplicate maturity profile: '+key);
   assessments[key]={level:profile.level,label:profile.level==='L2'?'L2 候选 · 有考题':'L1 候选 · 定义清楚',provisional:true,
    summary:profile.summary,scenarios,

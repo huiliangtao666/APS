@@ -24,12 +24,12 @@ test('analysis does not write; explicit confirmation revises, creates and keeps 
   change({action:'variant',ruleId:original.id,title:'另一场景允许单独评估额外需求但不混入原计划。',conflictResolution:'原规则继续用于正式运行；本条仅用于隔离演练，两个场景分别使用。'}),change()]);
  assert.equal(fs.existsSync(file),false);assert.equal(library.ruleDetails(original.id).title,original.title);
  const receipt=library.applyChanges(p,approval());assert.equal(receipt.affectedRules.length,3);
- assert.equal(library.listRules().total,86);assert.deepEqual(library.listRules({order:'desc',limit:2}).items.map(rule=>rule.number),[86,85]);
+ assert.equal(library.listRules().total,84);assert.deepEqual(library.listRules({order:'desc',limit:2}).items.map(rule=>rule.number),[86,85]);
  const revised=library.ruleDetails(original.id);assert.equal(revised.title,p.ruleChanges[0].title);assert.equal(revised.revisions[0].title,original.title);assert.deepEqual(revised.examples,p.ruleChanges[0].examples);
  assert.equal(revised.maturity.level,'L1');assert.equal(revised.maturity.provisional,false);assert.equal(revised.maturity.scenarios.length,0);
  const variant=library.ruleDetails(receipt.affectedRules[1].id);assert.equal(variant.approval.relatedRuleId,original.id);assert.match(variant.conflictResolution,/两个场景/);
  assert.equal(variant.conflictRules[0].title,original.title);
- const reopened=createRulesLibrary({dataDir:path.dirname(path.dirname(file))});assert.equal(reopened.listRules().total,86);
+ const reopened=createRulesLibrary({dataDir:path.dirname(path.dirname(file))});assert.equal(reopened.listRules().total,84);
  assert.equal(reopened.ruleDetails(original.id).approval.proposalId,receipt.proposalId);
 });
 

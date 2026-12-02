@@ -1,7 +1,7 @@
 // Editorial business summaries of the existing inventory, not new execution policies.
 // Selectors join source observations; they never enable a scheduling capability.
 const rule=(key,category,title,details,selectors={},extra={})=>({key,category,title,details,selectors,...extra});
-export const businessRuleContent=[
+export const businessRuleDefinitions=[
  rule('local-reschedule','execution','局部重排必须按完整生产批保留或释放，不能只拿走其中一段让原批关系失效。',[
   '保留工序的局部试排只适用于对应的独立分钟入口，不能与执行计划共用隔离试排。插单还必须纳入全部原单和已生效插单，不能通过需求筛选漏掉原有负担。',
   '保留的物料投入不能超过原供给，受保护批量不能为适应新目标而缩小。窗口、资源或本次逾期限制不满足时，需要报告候选失败，不得偷偷放宽条件。'
@@ -218,9 +218,9 @@ export const businessRuleContent=[
   '物料、订单、设备和路线等编号需要能唯一关联，数量、日期、枚举和必需字段按对应模型校验。缺失与可选要按实际启用能力区分，不能把未知状态自动视为可用或把不合法引用忽略。',
   '旧CSV、工作簿和阶段输入保留各自结构要求；成功读入文件只代表解析完成，不代表后续所有业务检查均已通过。存在问题时应定位到具体资料和字段。'
  ],{cp:'150',titles:['需求 （对应值） 的客户等级缺失或与客户资料不一致，未猜测其优先级。'],files:'input-validation|input-csv|csv-single|orders|original-dependencies|process-route-findings'}),
- rule('import-atomicity','data','整批导入应先识别版本并检查冲突，再一次性提交，重试不能重复写入或静默覆盖历史。',[
+ rule('import-atomicity','data','排程数据导入必须保留时间精度、单位和模型含义，不能忽略字段后套用另一种排程方式。',[
   '文件模板、工作表和字段映射先被识别，再按实际支持的单位、时间原点和新表能力判断能否接收。分钟版不能在忽略分钟字段后假装按旧日模式导入成功。',
-  '批量导入要保持原子性和重试身份，保护已保存运行与历史数据。未使用设备也需要保留来源和标记，不能因这次未选用就丢弃其记录。'
+  '日排程与分钟排程必须使用各自支持的时间和资源定义。尚未使用的设备也要保留其物理身份、产线和适用范围，不能因本轮没有安排任务就将它从排程资料中丢弃。'
  ],{cp:'148,151-152,181',files:'csv-batch|workbook-import|workbook-selection|InputData.tsx|workbook-preview'}),
  rule('source-reference-tables','data','说明、索引和参考结果用于解释资料来源，不能自动当成真实需求或已经执行的事实。',[
   '工作簿包含业务输入、参考结果和说明图示等不同性质的工作表。索引、字段说明、版本引用和参考结果应帮助解释输入，不能因为出现在同一个文件里就全部加入生产需求或有效供给。',
@@ -230,9 +230,9 @@ export const businessRuleContent=[
   '权限、操作记录和业务确认要对应实际使用者及应用范围。测试入口的特定豁免不等于生产环境取消权限，也不能把共享访问记录当成某位主管的审批。',
   '外部交换设置或离线Excel导入，不代表已经取得ERP、MES等真实系统对接授权。没有接通的能力和数据来源，应明确保留为未接通范围。'
  ],{cp:'153,168',files:'analysis-read-probe|p1-topics-contract'}),
- rule('report-boundary','data','筛选、缩放和显示精度只改变查看方式，不能改写实际排程、数量或历史统计范围。',[
+ rule('report-boundary','data','排程分析和报表必须对齐冻结结果、统计范围与计量口径，不能把不同指标混算。',[
   '图表、查询和导出应指向同一份冻结结果，并让用户追溯明细来源。显示日量、自然历时、工作利用率和时点余额时，需要分别解释，不能把不同指标混算。',
-  '统计月与尾窗分别统计，分页只控制当前显示行数。查询中全选、重置、内部搜索、多选和明细下钻按对应界面的约定处理，不应影响实际需求或物料分配。'
+  '统计月与尾窗分别统计，需求覆盖率以声明范围内的完整需求为分母。自然历时与班次可用时间不能相互替代，库存快照、预计供给与已分配数量也不能合并成同一个余额。'
  ],{cp:'157-158,170,180',files:'query-reports|workbook-equipment|workbook-plan-export|workbook-view|workbook-query'}),
  rule('simulation-events','data','模拟风险参数与实际发生事件必须分开，回放不能每次悄悄重抽一套事实。',[
   '供应延期概率、最大延期和随机种子描述模拟条件；实际哪笔供应延迟、延迟几天，应保留为有来源的事件。启用随机情景时固定种子与版本，才能复演同一情景。',
@@ -339,3 +339,12 @@ export const businessRuleContent=[
   '版本不一致时应保留已有计划并报告需要刷新或重新生成，不能把过期建议写进新状态。助手的讨论、试排、确认和保存是不同阶段，各阶段保留真实状态。'
  ],{titles:['AI 调整需要独立复核及版本一致'],match:'AI 调整需要独立复核|版本一致|当前结果没有变化'}),
 ];
+
+// Retired from the APS scheduling contract; retained here solely for historic
+// source attribution. Never renumber surviving rules or reuse these numbers.
+export const retiredBusinessRules={
+ 'access-records':'通用身份、权限及外部系统授权管理，不是排程、模拟或分析规则。',
+ 'assistant-dialogue':'助手对话与工作区传递方式，不是排程、模拟或分析规则。',
+};
+export const businessRuleContent=businessRuleDefinitions.filter(rule=>!retiredBusinessRules[rule.key]);
+export const baseRuleNumberCeiling=businessRuleDefinitions.length;

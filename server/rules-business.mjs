@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {businessRuleContent} from './rules-business-content.mjs';
+import {businessRuleDefinitions,retiredBusinessRules} from './rules-business-content.mjs';
 import {businessRuleExamples} from './rules-business-examples.mjs';
 
 export const businessGroups=[
@@ -36,7 +36,7 @@ const logicOwnership=new Map([
 ].flatMap(([key,titles])=>titles.map(title=>[title,key])));
 
 export function buildBusinessRules(inventory){
- const definitions=businessRuleContent.map(item=>({...item,codes:expandCodes(item.selectors.cp),members:[]}));
+ const definitions=businessRuleDefinitions.map(item=>({...item,codes:expandCodes(item.selectors.cp),members:[]}));
  const ownership=new Map(),fallbacks=[];
  for(const entry of inventory.entries){
   const file=entry.sources[0].path;
@@ -86,7 +86,12 @@ export function buildBusinessRules(inventory){
    observations:definition.members.map(({id,title,summary,details,kind,tags,sources,inputOrigin})=>({id,title,summary,details,kind,tags,sources,inputOrigin})),
   };
  });
- return {entries,groups:businessGroups.map(([id,title])=>({id,title,count:entries.filter(e=>e.category===id).length})),
-  coverage:{sourceEntryCount:inventory.entries.length,mappedSourceEntryCount:ownership.size,businessRuleCount:entries.length,fallbacks},
+ const retained=entries.filter(entry=>!retiredBusinessRules[entry.key]);
+ const excluded=entries.filter(entry=>retiredBusinessRules[entry.key]).map(entry=>({...entry,reason:retiredBusinessRules[entry.key]}));
+ const mapped=new Set(retained.flatMap(entry=>entry.observations.map(item=>item.id)));
+ return {entries:retained,excluded,groups:businessGroups.map(([id,title])=>({id,title,count:retained.filter(e=>e.category===id).length})),
+  coverage:{sourceEntryCount:inventory.entries.length,mappedSourceEntryCount:mapped.size,
+   excludedSourceEntryCount:inventory.entries.filter(entry=>!mapped.has(entry.id)).length,
+   businessRuleCount:retained.length,fallbacks},
  };
 }

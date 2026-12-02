@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import {baseRuleEntries,baseRulesMetadata,createRuleCatalog,listRules,ruleDetails} from './rules-knowledge.mjs';
+import {baseRuleEntries,baseRulesMetadata,createRuleCatalog,listRules,ruleDetails,retiredRuleIds} from './rules-knowledge.mjs';
+
+import {baseRuleNumberCeiling} from './rules-business-content.mjs';
+import {createRuleReferenceCounter,ruleMetrics} from './rules-metrics.mjs';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail=(status,code,message)=>{throw Object.assign(Error(message),{status,code});};
@@ -16,8 +19,9 @@ const paragraphs=(value,label,max=6)=>{
 const brief=entry=>({id:entry.id,number:entry.number,title:entry.title,description:entry.details,examples:entry.examples||[entry.example].filter(Boolean),scope:entry.scope||'按现有业务说明的适用范围',revision:entry.revision});
 
 export function createRulesLibrary({dataDir}={}){
+ const referenceCount=createRuleReferenceCounter(dataDir);
  const file=dataDir&&path.join(dataDir,'rules-knowledge','confirmed-changes.json');
- const baseHash=digest(baseRuleEntries.map(({id,title,details,category})=>({id,title,details,category})));
+ const baseHash=digest(baseRuleEntries.map(({id,number,title,details,category})=>({id,number,title,details,category})));
  function read(){
   if(!file)return {version:1,sequence:0,records:{},commits:{},proposals:{}};
   try{
@@ -28,10 +32,16 @@ export function createRulesLibrary({dataDir}={}){
  }
  const revision=state=>digest({baseHash,sequence:state.sequence,records:state.records});
  function catalog(state=read()){
-  const records=baseRuleEntries.map(entry=>state.records[entry.id]||entry);
+  const records=baseRuleEntries.map(entry=>({...state.records[entry.id]||entry,number:entry.number}));
   const ids=new Set(records.map(entry=>entry.id));
-  records.push(...Object.values(state.records).filter(entry=>!ids.has(entry.id)));
-  return createRuleCatalog(records.map((entry,index)=>({...entry,number:index+1,revision:digest({title:entry.title,details:entry.details,scope:entry.scope,category:entry.category})})),revision(state));
+  const extras=Object.values(state.records).filter(entry=>!ids.has(entry.id)&&!retiredRuleIds.has(entry.id));
+  let nextNumber=Math.max(baseRuleNumberCeiling,...records.map(entry=>entry.number),...extras.map(entry=>Number.isSafeInteger(entry.number)?entry.number:0));
+  const used=new Set(records.map(entry=>entry.number));
+  for(const entry of extras){
+   const number=Number.isSafeInteger(entry.number)&&entry.number>baseRuleNumberCeiling&&!used.has(entry.number)?entry.number:++nextNumber;
+   used.add(number);records.push({...entry,number});
+  }
+  return createRuleCatalog(records.map(entry=>({...entry,revision:digest({title:entry.title,details:entry.details,scope:entry.scope,category:entry.category})})),revision(state));
  }
  const snapshot=()=>{
   const current=catalog();
@@ -99,7 +109,7 @@ export function createRulesLibrary({dataDir}={}){
      action:change.action,relatedRuleId:original?.id,previousRevision:original?.revision,recordedAt:at};
     const inherited=original||baseRuleEntries[0];
     const entry={...(change.action==='revise'?original:{}),id,key:change.action==='revise'?original.key:'confirmed-'+id,kind:'business',
-     number:change.action==='revise'?original.number:current.entries.length+affected.filter(e=>e.created).length+1,
+     number:change.action==='revise'?original.number:Math.max(baseRuleNumberCeiling,...current.entries.map(entry=>entry.number),...affected.map(entry=>entry.number))+1,
      category:change.category,title:change.title,summary:change.title,details:change.description,scope:change.scope,example:change.examples[0],examples:change.examples,
      tags:change.action==='revise'?original.tags:[],sources:change.action==='revise'?original.sources:[],
      sourceKinds:[...new Set([...(change.action==='revise'?original.sourceKinds:[]),'proposal'])],
@@ -125,5 +135,5 @@ export function createRulesLibrary({dataDir}={}){
    return receipt;
   }finally{fs.closeSync(lock);fs.rmSync(file+'.lock',{force:true});}
  }
- return {snapshot,normalizeChanges,normalizeImpacts,applyChanges,listRules:filters=>listRules(filters,catalog()),ruleDetails:id=>ruleDetails(id,catalog())};
+ return {snapshot,normalizeChanges,normalizeImpacts,applyChanges,listRules:filters=>listRules(filters,catalog()),ruleDetails:id=>{const detail=ruleDetails(id,catalog());return {...detail,metrics:ruleMetrics(detail,referenceCount(id))};}};
 }

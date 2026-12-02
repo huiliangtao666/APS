@@ -170,16 +170,15 @@ export const maturityProfiles=[
  profile('input-validity','已有主数据必填、重复编号、非法数值和悬空引用的考题，仍需按实际采用能力确定必需项。',[
   scene('src/lib/master-data.test.mjs','required fields, duplicate codes','核对必填、重复编号和非法数量。')
  ]),
- profile('import-atomicity','已有原子提交、重试和过期预览冲突的考题；新分钟版本能力仍需按实际支持范围复核。',[
-  scene('qa/urgent-order.test.mjs','UO-05/06/19','整批提交、重试与并发过期预览不会静默重复写入。')
- ]),
+ profile('import-atomicity','已明确日模型与分钟模型的数据语义边界，尚未关联覆盖不同时间精度、单位和模型字段的完整考题。',[],
+  '补充同一停机与放行事实在日模型、分钟模型中的输入对照，检查不支持的精度和字段是否被明确报告。'),
  profile('source-reference-tables','已区分业务输入、说明与参考结果的性质，但尚未定位覆盖全部参考工作表不进入供需的独立考题。',[],
   '为说明、索引、参考结果和实际业务输入制作混合文件，确认哪些参与计算、哪些只供阅读。'),
  profile('access-records','身份和操作记录已有局部工程检查，但本条还包含共享审批及外部系统授权边界，尚未形成完整考题。',[],
   '分别确认应用业务身份、主管批准与真实外部接口授权的范围，不能用一次登录测试证明全部业务授权。'),
- profile('report-boundary','已有全选、分页、冻结查询及导出一致的考题，显示操作不改变真实需求的部分边界可核对。',[
-  scene('qa/query-reports.test.mjs','global candidate search-all','跨页选择保留隐藏选项，并拒绝过期选择。'),
-  scene('src/lib/data-query.test.mjs','filtered CSV matches rows','导出与筛选行一致，保留版本、单位和日期信息。')
+ profile('report-boundary','已有按完整需求与精确数量聚合的考题，分析仍需按冻结结果及相同指标口径解释。',[
+  scene('qa/query-reports.test.mjs','same-field union and cross-field intersection','在明确筛选范围后按完整明细聚合，保持十进制数量口径。'),
+  scene('qa/query-reports.test.mjs','inventory matrix separates snapshot dates','库存统计区分快照日期、质量、单位和冻结来源。')
  ]),
  profile('simulation-events','已区分风险参数、随机种子和实际事件，但尚未定位本条完整的重复回放与禁止偷看未来的独立考题。',[],
   '确认实际启用的模拟范围，再用相同种子重放、未来事件隔离与明确需求不随机改写的场景验证。'),

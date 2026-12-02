@@ -20,9 +20,11 @@ test('business rules combine complete source observations without replacing them
  assert.ok(listRules({q:'1000'}).items.length);assert.ok(listRules({q:'FEFO'}).items.length);
  assert.ok(listRules({q:'CP169'}).items.every(entry=>entry.kind==='business'));
  const business=buildBusinessRules(ruleInventory);
- assert.equal(business.coverage.mappedSourceEntryCount,ruleInventory.entries.length);
+ assert.equal(business.coverage.mappedSourceEntryCount+business.coverage.excludedSourceEntryCount,ruleInventory.entries.length);
+ assert.deepEqual(business.excluded.map(entry=>entry.number),[71,82]);
+ for(const entry of business.excluded){assert.ok(!listRules({limit:100}).items.some(item=>item.id===entry.id));assert.throws(()=>ruleDetails(entry.id),error=>error.status===404);}
  assert.deepEqual(business.coverage.fallbacks,[],'every observation must have an intentional business association');
- const observations=new Map(business.entries.flatMap(entry=>entry.observations.map(observation=>[observation.id,observation])));
+ const observations=new Map([...business.entries,...business.excluded].flatMap(entry=>entry.observations.map(observation=>[observation.id,observation])));
  assert.equal(observations.size,ruleInventory.entries.length);
  for(const original of ruleInventory.entries){
   const retained=observations.get(original.id);assert.equal(retained.title,original.title);assert.deepEqual(retained.details,original.details);assert.deepEqual(retained.sources,original.sources);
