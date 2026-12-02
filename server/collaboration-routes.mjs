@@ -13,6 +13,7 @@ export function createCollaborationRouter({knowledge=createKnowledge(),rules={li
  router.get('/rules/:id',handle(req=>rules.ruleDetails(req.params.id)));
  router.get('/knowledge',handle(req=>knowledge.list(req.query.category,req.query.path,req.query.ref)));
  router.get('/preview',handle(req=>knowledge.preview(req.query.path,req.query.ref)));
+ router.get('/reader',handle(req=>knowledge.read(req.query.url)));
  router.get('/business',handle(req=>knowledge.business(req.query.section,req.query.role)));
  router.get('/business/issues/:number',handle(req=>knowledge.businessIssue(req.params.number)));
  return router;

@@ -27,6 +27,21 @@ test('knowledge tab enters the dedicated rules page without fetching a GitHub ru
  await h.flush();h.find(node=>node.type==='button'&&text(node)==='规则与约束').props.onClick();await h.flush();
  assert.ok(h.all().some(node=>node.type==='RulesKnowledge'));assert.ok(!calls.some(url=>url.includes('section=rules')));h.cleanup();
 });
+test('source reading and nested documents occupy the right pane, return to the same card and reset on category changes',async()=>{
+ const api=async()=>({items:[{id:'v2',title:'V2 正式基线',links:[{label:'V2需求设计',url:'https://github.com/huiliangtao666/APS/blob/main/docs/design.md'}]}]});
+ const h=harness('CollaborationPanels.tsx','ProjectKnowledge',api);await h.flush();
+ const selected=()=>h.find(node=>node.type==='button'&&text(node)==='V2 正式基线');
+ const entry=h.find(node=>node.type==='EntryDetail');
+ entry.props.onOpen({label:'V2需求设计',url:'https://github.com/huiliangtao666/APS/blob/main/docs/design.md'});await h.flush();
+ assert.equal(selected().props['aria-pressed'],true);
+ let reader=h.find(node=>node.type==='KnowledgeReader');assert.equal(reader.props.link.label,'V2需求设计');
+ reader.props.onOpen({label:'关联文档',url:'https://github.com/huiliangtao666/APS/blob/main/docs/related.md'});await h.flush();
+ reader=h.find(node=>node.type==='KnowledgeReader');assert.equal(reader.props.link.label,'关联文档');reader.props.onBack();await h.flush();
+ reader=h.find(node=>node.type==='KnowledgeReader');assert.equal(reader.props.link.label,'V2需求设计');reader.props.onBack();await h.flush();
+ assert.ok(h.all().some(node=>node.type==='EntryDetail'));assert.equal(selected().props['aria-pressed'],true);
+ entry.props.onOpen({label:'V2需求设计',url:'https://github.com/huiliangtao666/APS/blob/main/docs/design.md'});await h.flush();
+ h.find(node=>node.type==='button'&&text(node)==='开发任务').props.onClick();await h.flush();assert.ok(!h.all().some(node=>node.type==='KnowledgeReader'));h.cleanup();
+});
 test('rules list selects business details and sources, and filtering/searching stays read-only',async()=>{
  const calls=[],api=async(url,body)=>{assert.equal(body,undefined);calls.push(url);const parsed=new URL(url,'http://fixture.test');
   if(parsed.pathname==='/collaboration/rules')return listRules(Object.fromEntries(parsed.searchParams));

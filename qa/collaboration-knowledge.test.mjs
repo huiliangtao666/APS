@@ -58,7 +58,7 @@ test('Project reads original id and field status; missing token/error is explici
 test('empty directories, binary and oversized files are explicit; failed upstream requests can be retried',async()=>{
  const {knowledge}=fixture({['/repos/huiliangtao666/APS/contents/sample-data?ref='+sha]:[],
   ['/repos/huiliangtao666/APS/contents/sample-data/a.xlsx?ref='+sha]:file('sample-data/a.xlsx','binary'),
-  ['/repos/huiliangtao666/APS/contents/qa/large.json?ref='+sha]:{...file('qa/large.json','x'),size:131073}});
+  ['/repos/huiliangtao666/APS/contents/qa/large.json?ref='+sha]:{...file('qa/large.json','x'),size:1048577}});
  assert.deepEqual((await knowledge.list('data',undefined,sha)).items,[]);
  assert.equal((await knowledge.preview('sample-data/a.xlsx',sha)).preview,null);
  assert.equal((await knowledge.preview('qa/large.json',sha)).preview,null);

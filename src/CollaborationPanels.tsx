@@ -4,6 +4,7 @@ import {OntologyGraph} from './OntologyGraph';
 import type {QueryApi} from './QueryReportsTypes';
 import {appPath} from './app-path';
 import {RulesKnowledge} from './RulesKnowledge';
+import {KnowledgeReader,KnowledgeMarkdown,type KnowledgeLink} from './KnowledgeReader';
 
 export type AgentRole={id:string;name:string;summary:string};
 type SourceLink={label:string;url:string};
@@ -49,13 +50,14 @@ export function WorkspaceColumns({left,right,label}:{left:ReactNode;right:ReactN
  </section>;
 }
 
-function Sources({links=[]}:{links?:SourceLink[]}){
+function Sources({links=[],onOpen}:{links?:SourceLink[];onOpen?:(link:KnowledgeLink)=>void}){
  return links.length>0&&<ul className="ai-sources">{links.map(link=><li key={link.url+link.label}>
-  <a href={link.url} target="_blank" rel="noreferrer">{link.label} ↗</a>
+  <button type="button" className="ai-inline-link" onClick={()=>onOpen?.(link)}>{link.label}</button>
  </li>)}</ul>;
 }
 
-function ReadableText({value}:{value:string}){
+function ReadableText({value,base,onOpen}:{value:string;base?:string;onOpen?:(link:KnowledgeLink)=>void}){
+ if(onOpen)return <KnowledgeMarkdown text={value} base={base||"https://github.com/huiliangtao666/APS/blob/main/README.md"} onOpen={onOpen}/>;
  const lines=value.replace(/<!--[\s\S]*?-->/g,'').replace(/```[\s\S]*?```/g,'').split('\n').map(line=>line.trim()).filter(Boolean);
  return <div className="ai-readable-text">{lines.map((line,index)=>{
   const text=line.replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/[`*_]/g,'');
@@ -73,22 +75,22 @@ function EntryHeading({entry}:{entry:Entry}){
  </header>;
 }
 
-function IssuesDetail({api,entry}:{api:QueryApi;entry:Entry}){
+function IssuesDetail({api,entry,onOpen}:{api:QueryApi;entry:Entry;onOpen?:(link:KnowledgeLink)=>void}){
  const detail=useRecord<IssueEntry>(api,records+'/issues/'+encodeURIComponent(entry.id));
  return <><EntryHeading entry={entry}/><Status {...detail}/>{detail.data&&<>
-  <h3>问题内容</h3>{detail.data.description?<ReadableText value={detail.data.description}/>:<p>原记录未填写问题描述。</p>}
+  <h3>问题内容</h3>{detail.data.description?<ReadableText base={entry.url} onOpen={onOpen} value={detail.data.description}/>:<p>原记录未填写问题描述。</p>}
   <h3>处理情况</h3>
-  {detail.data.resolution&&<ReadableText value={detail.data.resolution}/>}
+  {detail.data.resolution&&<ReadableText base={entry.url} onOpen={onOpen} value={detail.data.resolution}/>}
   {!detail.data.resolution&&!detail.data.comments.length&&<p>当前状态为{entry.status}。详细处理记录见原问题。</p>}
-  {[...detail.data.comments].sort((a,b)=>b.at.localeCompare(a.at)).map((comment,index)=><details key={comment.id} open={index===0}><summary>{displayTime(comment.at)} 的处理记录</summary><ReadableText value={comment.text}/></details>)}
- </>}<Sources links={entry.url?[{label:'打开 Issue Log 原记录',url:entry.url}]:undefined}/></>;
+  {[...detail.data.comments].sort((a,b)=>b.at.localeCompare(a.at)).map((comment,index)=><details key={comment.id} open={index===0}><summary>{displayTime(comment.at)} 的处理记录</summary><ReadableText base={entry.url} onOpen={onOpen} value={comment.text}/></details>)}
+ </>}<Sources onOpen={onOpen} links={entry.url?[{label:'打开 Issue Log 原记录',url:entry.url}]:undefined}/></>;
 }
 
-function EntryDetail({entry}:{entry:Entry}){
+function EntryDetail({entry,onOpen}:{entry:Entry;onOpen?:(link:KnowledgeLink)=>void}){
  return <><EntryHeading entry={entry}/>{entry.summary&&<p className="ai-entry-lead">{entry.summary}</p>}
   {entry.roles?.length? <p>相关角色 {entry.roles.join('、')}</p>:null}
-  {entry.description&&(entry.summary?<details><summary>查看任务原说明</summary><ReadableText value={entry.description}/></details>:
-   <><h3>工作内容与进度</h3><ReadableText value={entry.description}/></>)}
+  {entry.description&&(entry.summary?<details><summary>查看任务原说明</summary><ReadableText base={entry.url} onOpen={onOpen} value={entry.description}/></details>:
+   <><h3>工作内容与进度</h3><ReadableText base={entry.url} onOpen={onOpen} value={entry.description}/></>)}
   {entry.sections?.map(section=><section key={section.title}><h3>{section.title}</h3><ul>{section.lines.map(line=><li key={line}>{line}</li>)}</ul></section>)}
   {!!entry.attachments?.length&&<section><h3>下载数据</h3><ul className="ai-attachments">
    {entry.attachments.map(({label,file})=><li key={file}>
@@ -96,30 +98,32 @@ function EntryDetail({entry}:{entry:Entry}){
    </li>)}
   </ul></section>}
   {entry.id==='aps-ontology-v7'&&<OntologyGraph/>}
-  <Sources links={entry.url?[{label:'打开原记录',url:entry.url}]:entry.links}/>
+  <Sources onOpen={onOpen} links={entry.url?[{label:'打开原记录',url:entry.url}]:entry.links}/>
  </>;
 }
 
 export function ProjectKnowledge({api}:{api:QueryApi}){
  const [category,setCategory]=useState<(typeof categories)[number][0]>('requirements'),[selected,setSelected]=useState('');
+ const [reading,setReading]=useState<KnowledgeLink[]>([]);
+ const onOpen=(link:KnowledgeLink)=>setReading(history=>[...history,link]);
  const recordsPage=useRecord<RecordPage>(api,category==='rules'?undefined:records+'?section='+category);
  const items=recordsPage.data?.items||[];
  const entry=items.find(item=>item.id===selected)||items[0];
- const navigation=<nav className="ai-filter" aria-label="知识分类">{categories.map(([id,label])=><button key={id} type="button" aria-current={category===id?'page':undefined} onClick={()=>{setCategory(id);setSelected('');}}>{label}</button>)}</nav>;
+ const navigation=<nav className="ai-filter" aria-label="知识分类">{categories.map(([id,label])=><button key={id} type="button" aria-current={category===id?'page':undefined} onClick={()=>{setCategory(id);setSelected('');setReading([]);}}>{label}</button>)}</nav>;
  if(category==='rules')return <RulesKnowledge api={api} navigation={navigation}/>;
  return <WorkspaceColumns label="项目知识库" left={<>
   {navigation}
   <Status {...recordsPage}/>
-  <div className="ai-record-list">{items.map(item=><button type="button" key={item.id} aria-pressed={entry?.id===item.id} onClick={()=>setSelected(item.id)}>
+  <div className="ai-record-list">{items.map(item=><button type="button" key={item.id} aria-pressed={entry?.id===item.id} onClick={()=>{setSelected(item.id);setReading([]);}}>
    <strong>{item.sequence?`${item.sequence}. `:''}{item.title}</strong>
    {(item.meta||item.number||item.status||entryDate(item))&&<small>{[item.meta,item.number&&`GitHub #${item.number}`,item.status,entryDate(item)].filter(Boolean).join(' · ')}</small>}
   </button>)}</div>
   {recordsPage.data&&!items.length&&<p>此处暂无记录。</p>}
   {recordsPage.data?.limited&&<p>显示当前批次，完整清单见原入口。</p>}
-  <Sources links={recordsPage.data?.links}/>
- </>} right={<>
+  <Sources links={recordsPage.data?.links} onOpen={onOpen}/>
+ </>} right={reading.length?<KnowledgeReader api={api} link={reading[reading.length-1]} onOpen={onOpen} onBack={()=>setReading(history=>history.slice(0,-1))}/>:<>
   {recordsPage.data?.note&&<p className="ai-notice">{recordsPage.data.note}</p>}
-  {entry?(category==='issues'?<IssuesDetail api={api} entry={entry}/>:<EntryDetail entry={entry}/>):
+  {entry?(category==='issues'?<IssuesDetail api={api} entry={entry} onOpen={onOpen}/>:<EntryDetail entry={entry} onOpen={onOpen}/>):
    <p className="ai-empty">{recordsPage.loading?'正在读取项目知识库…':'选择左侧记录查看业务内容。'}</p>}
  </>}/>;
 }
@@ -170,19 +174,21 @@ export function ConversationDesk({api,controls}:{api:QueryApi;controls:ReactNode
 
 export function AgentDesk({api,roles,initialTask}:{api:QueryApi;roles:AgentRole[];initialTask?:{id?:string}}){
  const [role,setRole]=useState(''),[filter,setFilter]=useState('全部');
+ const [reading,setReading]=useState<KnowledgeLink[]>([]);
+ const onOpen=(link:KnowledgeLink)=>setReading(history=>[...history,link]);
  const current=roles.find(item=>item.id===role)||roles[0];
  const tasks=useRecord<RecordPage>(api,current&&records+'?section=agents&role='+encodeURIComponent(current.id));
  const items=tasks.data?.items||[];
  const visible=filter==='全部'?items:items.filter(item=>filter==='进行中'?['进行中','待复核'].includes(item.status||''):item.status===filter);
- return <WorkspaceColumns label="项目 Agent" left={<div className="ai-record-list">{roles.map(item=><button type="button" key={item.id} aria-pressed={current?.id===item.id} onClick={()=>{setRole(item.id);setFilter('全部');}}>
+ return <WorkspaceColumns label="项目 Agent" left={<div className="ai-record-list">{roles.map(item=><button type="button" key={item.id} aria-pressed={current?.id===item.id} onClick={()=>{setRole(item.id);setFilter('全部');setReading([]);}}>
   <strong>{item.name} · {item.id}</strong><small>{item.summary}</small>
- </button>)}</div>} right={<>
+ </button>)}</div>} right={reading.length?<KnowledgeReader api={api} link={reading[reading.length-1]} onOpen={onOpen} onBack={()=>setReading(history=>history.slice(0,-1))}/>:<>
   {current&&<><h2>{current.name} · {current.id}</h2><p>{current.summary}</p></>}
   <div className="ai-filter" aria-label="任务状态">{['全部','进行中','已完成','待处理'].map(status=><button key={status} type="button" aria-pressed={status===filter} onClick={()=>setFilter(status)}>{status}</button>)}<button type="button" onClick={tasks.retry}>刷新</button></div>
   <Status {...tasks}/>{tasks.data?.note&&<p className="ai-notice">{tasks.data.note}</p>}
   {tasks.data&&!visible.length&&<p>当前条件下没有可核实的工作记录。</p>}
-  {visible.map(item=><details className="ai-task-record" key={item.id}><summary><strong>{item.title}</strong> <span>{item.status}</span></summary><EntryDetail entry={item}/></details>)}
-  <Sources links={tasks.data?.links}/>
+  {visible.map(item=><details className="ai-task-record" key={item.id}><summary><strong>{item.title}</strong> <span>{item.status}</span></summary><EntryDetail entry={item} onOpen={onOpen}/></details>)}
+  <Sources links={tasks.data?.links} onOpen={onOpen}/>
   <details className="ai-task-record" open={initialTask?true:undefined}><summary>提交协作任务与查看回执</summary><CollaborationBuilder api={api} initialTaskId={initialTask?.id}/></details>
  </>}/>;
 }

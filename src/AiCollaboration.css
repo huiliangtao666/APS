@@ -121,3 +121,25 @@
 }
 
 .workbook-history-message{margin:14px 0;padding:12px 16px;border-radius:8px;background:#f4f8fb}.workbook-history-message strong{color:#526d80}.workbook-history-message p{margin:6px 0 0;line-height:1.7}
+
+.ai-collaboration .ai-inline-link { display: inline; padding: 0; border: 0; border-radius: 0; background: none; color: var(--ai-accent); text-align: left; font: inherit; line-height: inherit; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; cursor: pointer; }
+.ai-collaboration .ai-inline-link:hover { color: #0a4356; }
+.ai-reader-toolbar { position: sticky; top: -20px; z-index: 1; display: flex; align-items: center; gap: 14px; padding: 12px 0; margin-bottom: 18px; background: #fff; border-bottom: 1px solid var(--ai-line); }
+.ai-reader-toolbar span { color: #536877; font-size: 13px; overflow-wrap: anywhere; }
+.ai-knowledge-reader, .ai-knowledge-markdown { min-width: 0; max-width: 100%; }
+.ai-knowledge-markdown { font-size: 14px; line-height: 1.8; }
+.ai-knowledge-markdown h1 { font-size: 24px; margin: 24px 0 18px; }
+.ai-knowledge-markdown h2 { font-size: 20px; margin: 28px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--ai-line); }
+.ai-knowledge-markdown h3 { font-size: 17px; margin: 24px 0 10px; }
+.ai-knowledge-markdown [id] { scroll-margin-top: 70px; }
+.ai-knowledge-markdown p, .ai-knowledge-markdown li { line-height: 1.85; }
+.ai-knowledge-markdown ul, .ai-knowledge-markdown ol { padding-left: 25px; }
+.ai-knowledge-markdown blockquote { margin: 16px 0; padding: 2px 16px; border-left: 3px solid #7a9bac; background: #f3f7fa; color: #526977; }
+.ai-document-table { max-width: 100%; overflow-x: auto; margin: 16px 0; }
+.ai-document-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ai-document-table th, .ai-document-table td { padding: 9px 12px; border: 1px solid var(--ai-line); text-align: left; vertical-align: top; min-width: 85px; }
+.ai-document-table th { background: var(--ai-panel); font-weight: 600; }
+.ai-knowledge-markdown pre, .ai-document-code { overflow-x: auto; white-space: pre; padding: 14px; background: #f3f7fa; border: 1px solid var(--ai-line); border-radius: 7px; font-size: 12px; line-height: 1.6; }
+.ai-knowledge-markdown :not(pre) > code { padding: 2px 5px; border-radius: 4px; background: #edf2f6; font-size: 0.9em; overflow-wrap: anywhere; }
+.ai-document-items { padding-left: 20px; }
+.ai-document-items li { padding: 5px 0; }
