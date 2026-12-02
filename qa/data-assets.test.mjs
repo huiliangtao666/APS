@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import express from 'express';
+import {createDataAssetCatalog} from '../server/collaboration-data-assets.mjs';
+import {createCollaborationRouter} from '../server/collaboration-routes.mjs';
+const graphText=fs.readFileSync(new URL('../public/knowledge/aps-ontology-v7.html.txt',import.meta.url),'utf8');
+const schemaText=fs.readFileSync(new URL('../server/workbook-schema.json',import.meta.url),'utf8');
+const catalog=createDataAssetCatalog({graphText,schemaText});
+test('the complete graph stays byte-identical and every declared type has a separately queryable asset',()=>{
+ const page=catalog.list({category:''});
+ assert.equal(page.source.graph.sha256,'201ed2e9a501efbab5b6bee602b2b5dc8e914eaf9316e92fb077fe2cc3522dc5');
+ assert.deepEqual(page.totals,{assets:6266,currentTables:40,currentFields:514,graphTables:65,graphFields:764,entities:19,properties:574,sourceMappings:565});
+ const counts=Object.fromEntries(page.categories.map(c=>[c.id,c.count]));
+ assert.equal(counts.table,105);assert.equal(counts.field,1278);assert.equal(counts.entity,19);assert.equal(counts.property,574);
+ assert.equal(counts.definition,48);assert.equal(counts.relation,52);assert.equal(counts.variant,60);assert.equal(counts.dependency,228);assert.equal(counts.mapping,565);assert.equal(counts.path,16);assert.equal(counts.action,66);assert.equal(counts.constraint,444);assert.equal(counts.reference,2793);
+});
+test('current tables, graph source structures and conceptual suggestions keep separate identities and declarations',()=>{
+ assert.equal(catalog.list({category:'table',scope:'current'}).total,40);
+ assert.equal(catalog.list({category:'table',scope:'v7',kind:'概念建议'}).total,9);
+ const table=catalog.list({category:'table',scope:'current',q:'物料主数据'}).items.find(row=>row.title==='物料主数据');assert.ok(table);
+ const detail=catalog.detail(table.id);assert.ok(detail.children.length>10);assert.equal(detail.scope,'current');
+ const field=detail.children.find(c=>c.label==='物料编号');assert.ok(field);
+ const dictionary=catalog.detail(field.id);assert.equal(dictionary.facts.字段名称,'物料编号');assert.match(dictionary.summary,/输入字段/);assert.ok(dictionary.links.some(l=>l.id===table.id));assert.match(field.note,/输入字段/);
+ const counterpart=dictionary.links.find(l=>l.group==='版本对照');assert.ok(counterpart);assert.equal(catalog.detail(counterpart.id).scope,'v7');
+ assert.notEqual(counterpart.id,dictionary.id,'matching names do not collapse versions');
+});
+test('explicit field bindings and relations can be traversed in both directions without inferring new bindings',()=>{
+ const bindings=catalog.list({category:'mapping',limit:100});assert.equal(bindings.total,565);
+ const binding=catalog.detail(bindings.items[0].id);assert.equal(binding.links.length,2);
+ for(const link of binding.links){const endpoint=catalog.detail(link.id);assert.ok(endpoint.incoming.some(ref=>ref.id===binding.id));}
+ const relation=catalog.detail(catalog.list({category:'relation',limit:1}).items[0].id);
+ assert.ok(relation.links.some(link=>link.category==='definition'));assert.ok(relation.links.some(link=>link.category==='variant'));
+ assert.ok(catalog.list({category:'metric'}).items.every(item=>catalog.detail(item.id).metric));
+});
+test('search, scope and pagination operate before slicing; malformed queries are rejected without file access',()=>{
+ const all=catalog.list({category:'field',q:'客户等级',limit:100});assert.ok(all.total>=2);assert.ok(all.items.some(i=>i.scope==='current'));assert.ok(all.items.some(i=>i.scope==='v7'));
+ const first=catalog.list({category:'field',limit:2,page:1}),second=catalog.list({category:'field',limit:2,page:2});assert.equal(first.total,1278);assert.ok(!first.items.some(a=>second.items.some(b=>a.id===b.id)));
+ for(const query of [{q:['x']},{category:'unknown'},{scope:'../.env'},{page:0},{limit:101},{q:'a'.repeat(201)}])assert.throws(()=>catalog.list(query),{status:422});
+ for(const id of ['../.env','__proto__','https://evil.test', 'DA-'+'0'.repeat(20)])assert.throws(()=>catalog.detail(id),{status:404});
+});
+test('actual metadata routes expose read-only catalog and details without GitHub or business data calls',async t=>{
+ const app=express();app.use('/collaboration',createCollaborationRouter({dataAssets:()=>catalog,knowledge:{},rules:{}}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port+'/collaboration/data-assets';
+ const listing=await fetch(base+'?category=entity');assert.equal(listing.status,200);assert.match(listing.headers.get('cache-control'),/no-store/);
+ const body=await listing.json();assert.equal(body.total,19);
+ const response=await fetch(base+'/'+body.items[0].id);assert.equal(response.status,200);assert.ok((await response.json()).children.length);
+ assert.equal((await fetch(base+'?q[]=x')).status,422);assert.equal((await fetch(base+'/'+body.items[0].id,{method:'POST'})).status,404);
+});

@@ -17,7 +17,7 @@ function harness(file,name,api){
  const require=name=>name==='react'?react:name==='react/jsx-runtime'?{jsx:element,jsxs:element,Fragment:'fragment'}:new Proxy({}, {get:(_,key)=>String(key)});
  vm.runInNewContext(compiled,{module,exports:module.exports,require,URLSearchParams,setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id)});
  return {all:()=>nodes(tree),text:()=>text(tree),find(predicate){const result=nodes(tree).find(predicate);assert.ok(result,'missing expected element');return result;},async flush(){for(let n=0;n<45;n++){
-  if(dirty){cursor=0;dirty=false;tree=module.exports[name]({api,navigation:element('nav',{children:'知识分类'})});if(typeof tree?.type==='function'&&tree.type.name==='WorkspaceColumns')tree=tree.type(tree.props);}
+  if(dirty){cursor=0;dirty=false;tree=module.exports[name]({api,navigation:element('nav',{children:'知识分类'})});if(typeof tree?.type==='function'&&tree.type.name==='WorkspaceColumns')tree=tree.type(tree.props);else if(tree?.type==='WorkspaceColumns')tree=element('section',{children:[tree.props.left,tree.props.right]});}
   for(const effect of effects.splice(0))effect();for(const [id,fn]of [...timers]){timers.delete(id);fn();}
   await Promise.resolve();await Promise.resolve();
  }assert.equal(dirty,false);},cleanup(){for(const cleanup of cleanups)cleanup?.();}};
@@ -26,6 +26,23 @@ test('knowledge tab enters the dedicated rules page without fetching a GitHub ru
  const calls=[],h=harness('CollaborationPanels.tsx','ProjectKnowledge',async url=>{calls.push(url);return {items:[]};});
  await h.flush();h.find(node=>node.type==='button'&&text(node)==='规则与约束').props.onClick();await h.flush();
  assert.ok(h.all().some(node=>node.type==='RulesKnowledge'));assert.ok(!calls.some(url=>url.includes('section=rules')));h.cleanup();
+});
+test('the ontology tab keeps its full graph through a dedicated searchable asset library',async()=>{
+ const calls=[],h=harness('CollaborationPanels.tsx','ProjectKnowledge',async url=>{calls.push(url);return {items:[]};});await h.flush();
+ h.find(n=>n.type==='button'&&text(n)==='知识图谱').props.onClick();await h.flush();
+ assert.ok(h.all().some(n=>n.type==='DataAssetsLibrary'));assert.ok(!calls.some(url=>url.includes('section=ontology')));h.cleanup();
+});
+test('data asset browsing searches and paginates independently, opens associated definitions and returns to the original item',async()=>{
+ const calls=[],id='DA-'+'1'.repeat(20),other='DA-'+'2'.repeat(20);
+ const api=async url=>{calls.push(url);if(!url.includes('?'))return {id:url.endsWith(other)?other:id,title:'物料编号',links:[],incoming:[],children:[],source:{},facts:{},sections:[]};return {items:[{id,title:'物料主数据',scope:'current',kind:'输入',status:'当前结构声明'}],total:81,page:new URL(url,'http://fixture').searchParams.get('page')==='2'?2:1,pages:3,categories:[{id:'table',label:'数据原表与源结构',count:105},{id:'field',label:'表字段与数据字典',count:1278}],scopes:[{id:'current',label:'当前应用结构'}],kinds:['输入'],totals:{currentTables:40,currentFields:514,graphTables:65,graphFields:764,entities:19,properties:574}};};
+ const h=harness('DataAssetsLibrary.tsx','DataAssetsLibrary',api);await h.flush();assert.ok(h.all().some(n=>n.type==='OntologyGraph'));
+ h.find(n=>n.type==='button'&&text(n)==='下一页').props.onClick();await h.flush();assert.ok(calls.some(url=>url.includes('page=2')));
+ h.find(n=>n.type==='input'&&n.props.type==='search').props.onChange({target:{value:'物料编号'}});await h.flush();assert.ok(calls.at(-1).includes('page=1'));assert.ok(calls.at(-1).includes('q='));
+ h.find(n=>n.type==='button'&&text(n).startsWith('物料主数据')).props.onClick();await h.flush();
+ h.find(n=>typeof n.type==='function'&&n.type.name==='DataAssetDetail').props.onChoose(other);await h.flush();assert.ok(calls.at(-1).endsWith(other));
+ h.find(n=>n.type==='button'&&text(n).includes('返回上一项')).props.onClick();await h.flush();assert.ok(calls.at(-1).endsWith(id));
+ h.find(n=>n.type==='button'&&text(n).includes('完整知识图谱 · 保留')).props.onClick();await h.flush();assert.ok(h.all().some(n=>n.type==='OntologyGraph'));
+ assert.ok(calls.every(url=>url.startsWith('/collaboration/data-assets')));h.cleanup();
 });
 test('source reading and nested documents occupy the right pane, return to the same card and reset on category changes',async()=>{
  const api=async()=>({items:[{id:'v2',title:'V2 正式基线',links:[{label:'V2需求设计',url:'https://github.com/huiliangtao666/APS/blob/main/docs/design.md'}]}]});

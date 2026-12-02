@@ -5,6 +5,7 @@ import type {QueryApi} from './QueryReportsTypes';
 import {appPath} from './app-path';
 import {RulesKnowledge} from './RulesKnowledge';
 import {KnowledgeReader,KnowledgeMarkdown,type KnowledgeLink} from './KnowledgeReader';
+import {DataAssetsLibrary} from './DataAssetsLibrary';
 
 export type AgentRole={id:string;name:string;summary:string};
 type SourceLink={label:string;url:string};
@@ -109,12 +110,13 @@ export function ProjectKnowledge({api}:{api:QueryApi}){
  const [reading,setReading]=useState<KnowledgeLink[]>([]);
  const [validationFilter,setValidationFilter]=useState(''),[validationSearch,setValidationSearch]=useState('');
  const onOpen=(link:KnowledgeLink)=>setReading(history=>[...history,link]);
- const recordsPage=useRecord<RecordPage>(api,category==='rules'?undefined:records+'?section='+category);
+ const recordsPage=useRecord<RecordPage>(api,['rules','ontology'].includes(category)?undefined:records+'?section='+category);
  const items=recordsPage.data?.items||[];
  const visible=category==='scenarios'?items.filter(item=>(!validationFilter||item.validationKind===validationFilter)&&(!validationSearch.trim()||[item.title,item.meta,item.summary,...(item.sections||[]).flatMap(section=>section.lines)].join(' ').toLocaleLowerCase().includes(validationSearch.trim().toLocaleLowerCase()))):items;
  const entry=visible.find(item=>item.id===selected)||visible[0];
  const navigation=<nav className="ai-filter" aria-label="知识分类">{categories.map(([id,label])=><button key={id} type="button" aria-current={category===id?'page':undefined} onClick={()=>{setCategory(id);setSelected('');setReading([]);}}>{label}</button>)}</nav>;
  if(category==='rules')return <RulesKnowledge api={api} navigation={navigation}/>;
+ if(category==='ontology')return <DataAssetsLibrary api={api} navigation={navigation}/>;
  return <WorkspaceColumns label="项目知识库" left={<>
   {navigation}
   <Status {...recordsPage}/>
