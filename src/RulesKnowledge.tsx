@@ -65,7 +65,7 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
    {detail&&<><header className="ai-record-header ai-rule-header"><h2>{detail.title}</h2>
     <dl className="ai-rule-indicators" aria-label="本规则指标">
      <div title={detail.maturity.confirmation+'；成熟度不代表本次验证通过。'}><dt>成熟度</dt><dd><span className={'ai-maturity-badge is-'+detail.maturity.level.toLowerCase()}>{detail.maturity.level}</span></dd></div>
-     <div title="已保存的已完成分析中明确关联本规则的次数，同一轮分析只计一次；确认入库、查看页面和重复回调不重复计数。仅统计结构化规则关联，未记录关联的自然语言提及不计入。"><dt>引用次数</dt><dd>{detail.metrics?.referenceCount==null?'—':detail.metrics.referenceCount+' 次'}</dd></div>
+     <div title="已保存的已完成分析中明确关联本规则的次数；同一轮只计一次，确认入库和查看页面不计入。未明确关联的文字提及不计入。"><dt>引用次数</dt><dd>{detail.metrics?.referenceCount==null?'—':detail.metrics.referenceCount+' 次'}</dd></div>
      <div title="已关联的独立验证场景定义数，按来源位置去重，不代表场景已执行或已通过。"><dt>验证场景</dt><dd>{detail.metrics?detail.metrics.scenarioCount+' 个':'—'}</dd></div>
      <div title="规则来源涉及的不同代码或配置文件数，同一文件的多处引用只计一份。"><dt>来源文件</dt><dd>{detail.metrics?detail.metrics.sourceFileCount+' 份':'—'}</dd></div>
     </dl>
