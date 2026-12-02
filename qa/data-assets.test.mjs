@@ -39,6 +39,19 @@ test('search, scope and pagination operate before slicing; malformed queries are
  for(const query of [{q:['x']},{category:'unknown'},{scope:'../.env'},{page:0},{limit:101},{q:'a'.repeat(201)}])assert.throws(()=>catalog.list(query),{status:422});
  for(const id of ['../.env','__proto__','https://evil.test', 'DA-'+'0'.repeat(20)])assert.throws(()=>catalog.detail(id),{status:404});
 });
+test('the default directory covers every asset and facets remain usable after selecting a kind or status',()=>{
+ const all=catalog.list();assert.equal(all.total,6266);assert.equal(all.items.length,40);
+ const sources=catalog.list({category:'table',scope:'v7'}),kind=sources.kinds[0];
+ const narrowed=catalog.list({category:'table',scope:'v7',kind});
+ assert.deepEqual(narrowed.kinds,sources.kinds,'selecting a kind must not hide alternative kinds');
+ assert.ok(narrowed.items.every(item=>item.kind===kind));
+ const status=narrowed.statuses[0],filtered=catalog.list({category:'table',scope:'v7',kind,status});
+ assert.deepEqual(filtered.statuses,narrowed.statuses);
+ assert.ok(filtered.items.every(item=>item.kind===kind&&item.status===status));
+ const empty=catalog.list({q:'没有这样的资产XYZ',page:999});assert.equal(empty.total,0);assert.equal(empty.page,1);assert.equal(empty.pages,1);
+ const last=catalog.list({category:'field',limit:100,page:999});assert.equal(last.page,13);assert.equal(last.items.length,78);
+ assert.throws(()=>catalog.list({status:['x']}),{status:422});
+});
 test('actual metadata routes expose read-only catalog and details without GitHub or business data calls',async t=>{
  const app=express();app.use('/collaboration',createCollaborationRouter({dataAssets:()=>catalog,knowledge:{},rules:{}}));
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));

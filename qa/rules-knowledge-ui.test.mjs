@@ -12,12 +12,17 @@ function harness(file,name,api){
  const compiled=ts.transpileModule(fs.readFileSync(new URL('../src/'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
  const slots=[],effects=[],cleanups=[],timers=new Map();let cursor=0,dirty=true,tree,timerId=0;
  const react={useState(value){const i=cursor++;if(!(i in slots))slots[i]=typeof value==='function'?value():value;return [slots[i],value=>{const next=typeof value==='function'?value(slots[i]):value;if(!Object.is(slots[i],next)){slots[i]=next;dirty=true;}}];},
+  useRef(value){const i=cursor++;if(!(i in slots))slots[i]={current:value};return slots[i];},
+  useReducer(reducer,value){const [state,setState]=react.useState(value);return [state,action=>setState(previous=>reducer(previous,action))];},
   useEffect(fn,deps){const i=cursor++,old=slots[i];if(!old||deps.some((v,n)=>!Object.is(v,old[n]))){slots[i]=deps;effects.push(()=>{cleanups[i]?.();cleanups[i]=fn();});}}};
  const module={exports:{}};
- const require=name=>name==='react'?react:name==='react/jsx-runtime'?{jsx:element,jsxs:element,Fragment:'fragment'}:new Proxy({}, {get:(_,key)=>String(key)});
+ const navigation={exports:{}};
+ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/data-asset-navigation.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module:navigation,exports:navigation.exports});
+ const require=name=>name==='./data-asset-navigation'?navigation.exports:name==='react'?react:name==='react/jsx-runtime'?{jsx:element,jsxs:element,Fragment:'fragment'}:new Proxy({}, {get:(_,key)=>String(key)});
+ function expand(tree){if(Array.isArray(tree))return tree.map(expand);if(!tree||typeof tree!=='object')return tree;if(typeof tree.type==='function'&&['AssetDirectory','AssetOverview'].includes(tree.type.name))return expand(tree.type(tree.props));return {...tree,props:{...tree.props,children:expand(tree.props.children)}};}
  vm.runInNewContext(compiled,{module,exports:module.exports,require,URLSearchParams,setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id)});
  return {all:()=>nodes(tree),text:()=>text(tree),find(predicate){const result=nodes(tree).find(predicate);assert.ok(result,'missing expected element');return result;},async flush(){for(let n=0;n<45;n++){
-  if(dirty){cursor=0;dirty=false;tree=module.exports[name]({api,navigation:element('nav',{children:'知识分类'})});if(typeof tree?.type==='function'&&tree.type.name==='WorkspaceColumns')tree=tree.type(tree.props);else if(tree?.type==='WorkspaceColumns')tree=element('section',{children:[tree.props.left,tree.props.right]});}
+  if(dirty){cursor=0;dirty=false;tree=module.exports[name]({api,navigation:element('nav',{children:'知识分类'})});if(typeof tree?.type==='function'&&tree.type.name==='WorkspaceColumns')tree=tree.type(tree.props);else if(tree?.type==='WorkspaceColumns')tree=element('section',{children:[tree.props.left,tree.props.right]});tree=expand(tree);}
   for(const effect of effects.splice(0))effect();for(const [id,fn]of [...timers]){timers.delete(id);fn();}
   await Promise.resolve();await Promise.resolve();
  }assert.equal(dirty,false);},cleanup(){for(const cleanup of cleanups)cleanup?.();}};
@@ -32,16 +37,28 @@ test('the ontology tab keeps its full graph through a dedicated searchable asset
  h.find(n=>n.type==='button'&&text(n)==='知识图谱').props.onClick();await h.flush();
  assert.ok(h.all().some(n=>n.type==='DataAssetsLibrary'));assert.ok(!calls.some(url=>url.includes('section=ontology')));h.cleanup();
 });
-test('data asset browsing searches and paginates independently, opens associated definitions and returns to the original item',async()=>{
+test('asset categories stay compact while the main directory supports search, paging, associated definitions and full back/forward history',async()=>{
  const calls=[],id='DA-'+'1'.repeat(20),other='DA-'+'2'.repeat(20);
- const api=async url=>{calls.push(url);if(!url.includes('?'))return {id:url.endsWith(other)?other:id,title:'物料编号',links:[],incoming:[],children:[],source:{},facts:{},sections:[]};return {items:[{id,title:'物料主数据',scope:'current',kind:'输入',status:'当前结构声明'}],total:81,page:new URL(url,'http://fixture').searchParams.get('page')==='2'?2:1,pages:3,categories:[{id:'table',label:'数据原表与源结构',count:105},{id:'field',label:'表字段与数据字典',count:1278}],scopes:[{id:'current',label:'当前应用结构'}],kinds:['输入'],totals:{currentTables:40,currentFields:514,graphTables:65,graphFields:764,entities:19,properties:574}};};
- const h=harness('DataAssetsLibrary.tsx','DataAssetsLibrary',api);await h.flush();assert.ok(h.all().some(n=>n.type==='OntologyGraph'));
- h.find(n=>n.type==='button'&&text(n)==='下一页').props.onClick();await h.flush();assert.ok(calls.some(url=>url.includes('page=2')));
- h.find(n=>n.type==='input'&&n.props.type==='search').props.onChange({target:{value:'物料编号'}});await h.flush();assert.ok(calls.at(-1).includes('page=1'));assert.ok(calls.at(-1).includes('q='));
- h.find(n=>n.type==='button'&&text(n).startsWith('物料主数据')).props.onClick();await h.flush();
+ const api=async url=>{calls.push(url);if(!url.includes('?'))return {id:url.endsWith(other)?other:id,title:'物料编号',links:[],incoming:[],children:[],source:{},facts:{},sections:[]};return {items:[{id,title:'物料主数据',summary:'登记物料的业务标识和相关属性。',category:'table',scope:'current',kind:'输入',status:'当前结构声明'}],total:81,page:new URL(url,'http://fixture').searchParams.get('page')==='2'?2:1,pages:3,categories:[{id:'table',label:'数据原表与源结构',count:105},{id:'field',label:'表字段与数据字典',count:1278}],scopes:[{id:'current',label:'当前应用结构'}],kinds:['输入'],statuses:['当前结构声明'],totals:{assets:6266,currentTables:40,currentFields:514,graphTables:65,graphFields:764,entities:19,properties:574,sourceMappings:565}};};
+ const h=harness('DataAssetsLibrary.tsx','DataAssetsLibrary',api);await h.flush();
+ assert.equal(new URL(calls[0],'http://fixture').searchParams.get('category'),'');
+ assert.ok(!h.all().some(n=>n.type==='OntologyGraph'),'default is the full directory');
+ const left=h.find(n=>n.props['aria-label']==='数据资产分类');assert.doesNotMatch(text(left),/物料主数据|登记物料/);
+ assert.match(h.text(),/6,266/);assert.match(h.text(),/登记物料的业务标识/);
+ h.find(n=>n.type==='button'&&text(n)==='下一页').props.onClick();await h.flush();assert.ok(calls.at(-1).includes('page=2'));
+ h.find(n=>n.type==='input'&&n.props.type==='search').props.onChange({target:{value:'物料编号'}});await h.flush();assert.ok(calls.at(-1).includes('page=1'));
+ h.find(n=>n.type==='button'&&text(n)==='下一页').props.onClick();await h.flush();
+ const pane=h.find(n=>n.props['aria-label']==='数据资产浏览').props.ref;pane.current={scrollTop:640};
+ h.find(n=>n.type==='button'&&text(n)==='物料主数据').props.onClick();await h.flush();
+ assert.equal(pane.current.scrollTop,0);
  h.find(n=>typeof n.type==='function'&&n.type.name==='DataAssetDetail').props.onChoose(other);await h.flush();assert.ok(calls.at(-1).endsWith(other));
- h.find(n=>n.type==='button'&&text(n).includes('返回上一项')).props.onClick();await h.flush();assert.ok(calls.at(-1).endsWith(id));
- h.find(n=>n.type==='button'&&text(n).includes('完整知识图谱 · 保留')).props.onClick();await h.flush();assert.ok(h.all().some(n=>n.type==='OntologyGraph'));
+ h.find(n=>n.type==='button'&&text(n)==='← 后退').props.onClick();await h.flush();assert.ok(calls.at(-1).endsWith(id));
+ h.find(n=>n.type==='button'&&text(n)==='前进 →').props.onClick();await h.flush();assert.ok(calls.at(-1).endsWith(other));
+ h.find(n=>n.type==='button'&&text(n)==='返回资产清单').props.onClick();await h.flush();
+ assert.equal(h.find(n=>n.type==='input').props.value,'物料编号');assert.equal(pane.current.scrollTop,640);
+ assert.match(h.text(),/显示第 51–81 项/);
+ h.find(n=>n.type==='button'&&text(n).startsWith('完整知识图谱')).props.onClick();await h.flush();assert.ok(h.all().some(n=>n.type==='OntologyGraph'));
+ assert.equal(h.find(n=>n.type==='button'&&text(n)==='前进 →').props.disabled,true,'new branch clears forward history');
  assert.ok(calls.every(url=>url.startsWith('/collaboration/data-assets')));h.cleanup();
 });
 test('source reading and nested documents occupy the right pane, return to the same card and reset on category changes',async()=>{

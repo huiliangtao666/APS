@@ -125,18 +125,19 @@ export function createDataAssetCatalog({graphText,schemaText}){
  const counts=categories.map(c=>({...c,count:byCategory(c.id).length}));
  const search=new Map(rows.map(row=>[row.id,JSON.stringify([row.title,row.summary,row.kind,row.status,row.facts,row.sections,row.raw]).toLocaleLowerCase()]));
  function select(options={}){
-  const {q='',category='table',scope='',kind='',page=1,limit=40}=options;
-  if([q,category,scope,kind].some(v=>typeof v!=='string')||q.length>200||kind.length>100)fail('查询内容或筛选条件无效。');
+  const {q='',category='',scope='',kind='',status='',page=1,limit=40}=options;
+  if([q,category,scope,kind,status].some(v=>typeof v!=='string')||q.length>200||kind.length>100||status.length>100)fail('查询内容或筛选条件无效。');
   if(category&&!categories.some(c=>c.id===category)||scope&&!scopes.some(s=>s.id===scope))fail('请选择已登记的资产分类和资料来源。');
   const n=Number(page),size=Number(limit);if(!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(size)||size<1||size>100)fail('资产清单页码无效。');
   const words=q.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const items=rows.filter(row=>(!category||(category==='metric'?row.metric:row.category===category))&&(!scope||row.scope===scope)&&(!kind||row.kind===kind)&&words.every(word=>search.get(row.id).includes(word)));
+  const candidates=rows.filter(row=>(!category||(category==='metric'?row.metric:row.category===category))&&(!scope||row.scope===scope)&&words.every(word=>search.get(row.id).includes(word)));
+  const items=candidates.filter(row=>(!kind||row.kind===kind)&&(!status||row.status===status));
   const pages=Math.max(1,Math.ceil(items.length/size)),current=Math.min(n,pages);
-  return {items,current,pages,size};
+  return {items,current,pages,size,kinds:[...new Set(candidates.filter(row=>!status||row.status===status).map(row=>row.kind))].sort(),statuses:[...new Set(candidates.filter(row=>!kind||row.kind===kind).map(row=>row.status))].sort()};
  }
  const summary=row=>({id:row.id,title:row.title,category:row.category,scope:row.scope,kind:row.kind,status:row.status,summary:row.summary,table:row.table});
  return {
-  list(options){const {items,current,pages,size}=select(options);return {source,categories:counts,scopes,kinds:[...new Set(items.map(i=>i.kind))].sort(),total:items.length,page:current,pages,
+  list(options){const {items,current,pages,size,kinds,statuses}=select(options);return {source,categories:counts,scopes,kinds,statuses,total:items.length,page:current,pages,
    items:items.slice((current-1)*size,current*size).map(summary),totals:{assets:rows.length,currentTables:Object.keys(schema.tables).length,currentFields:Object.values(schema.tables).reduce((sum,t)=>sum+t.fields.length,0),graphTables:model.sourceTables.length,graphFields:model.sourceTables.reduce((sum,t)=>sum+t.fields.length,0),entities:model.nodes.length,properties:model.nodes.reduce((sum,n)=>sum+n.fields.length,0),sourceMappings:model.sourceMappings.length}};},
   detail(id){
    if(typeof id!=='string'||!/^DA-[a-f0-9]{20}$/.test(id)||!lookup.has(id))throw Object.assign(Error('未找到此数据资产。'),{status:404,code:'DATA_ASSET_NOT_FOUND'});
