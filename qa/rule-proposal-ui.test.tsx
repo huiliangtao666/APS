@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {RuleChangeProposal,type RuleChange} from '../src/RuleChangeProposal';
+import {RuleChangeProposal,businessRuleText,type RuleChange} from '../src/RuleChangeProposal';
 import {RulePlanTrial,trialBusinessSummary} from '../src/RulePlanTrial';
 import {AssistantReplyContent} from '../src/AssistantReplyContent';
 import {WorkbookHistoryDetail} from '../src/WorkbookChangeHistory';
@@ -16,8 +16,32 @@ test('review shows existing rule, proposed variant, scenario, conflict handling 
 });
 test('after save the receipt names the actual library rule and does not claim a solver or plan change',()=>{
  const html=renderToStaticMarkup(<RuleChangeProposal receipt={{confirmationId:'approved',recordedAt:'2026-12-01T07:00:00Z',affectedRules:[{id:'B-new',number:85,title:change.title,action:'variant',scope:change.scope}]}}/>);
- assert.ok(html.includes('已更新规则库'));assert.ok(html.includes('85.'));assert.ok(html.includes('B-new'));assert.ok(html.includes('未自动改变'));
+ assert.ok(html.includes('已更新 1 条规则'));assert.ok(html.includes('新增第85条规则'));assert.ok(!html.includes('B-new'));assert.ok(html.includes('计划与算法未自动调整'));
  assert.ok(!html.includes('规则库尚未调整'));
+});
+test('the saved result lists each affected rule once, using business numbers and concise actions',()=>{
+ const receipt={confirmationId:'CONFIRMATION-SECRET',recordedAt:'2026-12-01T10:10:23Z',affectedRules:[
+  {id:'B-b607b8e40614b8',number:2,title:'客户等级优先时，按甲、乙、丙级依次尝试，同等级按交期排序。',action:'revise',scope:'客户等级优先试排。'},
+  {id:'B-5bd436622aa92e',number:85,title:'客户等级优先试排按完整排入笔数逐项比较覆盖收益。',action:'variant',scope:'客户等级方案的覆盖比较。'},
+ ]};
+ const html=renderToStaticMarkup(<AssistantReplyContent reply={{summary:'已按确认内容更新2条规则库记录。',findings:receipt.affectedRules.map(r=>'修正：'+r.title),recommendations:['可在规则库查看。'],ruleChanges:[change]}} receipt={receipt} ruleAction={<button>更新规则库</button>} trialControls={{}}/>),visible=visibleMarkup(html);
+ assert.match(visible,/已更新 2 条规则/);assert.match(visible,/修改第2条规则/);assert.match(visible,/新增第85条规则/);
+ for(const r of receipt.affectedRules)assert.equal(visible.split(r.title).length-1,1);
+ assert.doesNotMatch(html,/B-b607b8e40614b8|B-5bd436622aa92e|CONFIRMATION-SECRET|规则引用/);
+ assert.doesNotMatch(visible,/依据|涉及的规则|已按确认内容|适用场景|<button>更新规则库/);
+ assert.match(html,/<details><summary>查看适用范围/);
+});
+test('rule text uses known sequence numbers and suppresses unrecognized internal hashes',()=>{
+ const id='B-b607b8e40614b8';
+ assert.equal(businessRuleText('规则 '+id+' 需要修正。',[{id,number:2}]),'第2条规则 需要修正。');
+ assert.equal(businessRuleText('请核对 B-00000000000000。'),'请核对 相关规则。');
+ const html=renderToStaticMarkup(<RuleChangeProposal changes={[{...change,ruleId:id,before:{...change.before!,id},impact:'保留 '+id+' 的原场景。'}]} impacts={[{ruleId:id,number:25,title:change.before!.title,impact:'重复的影响说明。'}]}/>);
+ assert.doesNotMatch(html,/B-b607b8e40614b8|重复的影响说明/);assert.match(html,/保留 第25条规则 的原场景/);
+});
+test('a completed rule confirmation retains the scheduling table and independent plan adoption',()=>{
+ const row={grade:'甲级',total:10,scheduled:5,onTime:4,unplanned:5,late:1};
+ const html=renderToStaticMarkup(<AssistantReplyContent reply={{summary:'原摘要。',findings:['重复的规则依据。'],recommendations:[],ruleChanges:[change],planTrial:{status:'passed',summary:'已试排。',comparison:{before:[row],after:[{...row,scheduled:7}],improvement:2}}}} receipt={{confirmationId:'internal',recordedAt:'2026-12-01T07:00:00Z',affectedRules:[{id:'B-new',number:85,title:change.title,action:'create',scope:change.scope}]}} trialControls={{onApply:()=>{}}}/>);
+ assert.match(html,/<table>/);assert.match(html,/采用试排结果，更新当前计划/);assert.match(html,/新增第85条规则/);assert.doesNotMatch(html,/重复的规则依据|拟新增规则/);
 });
 test('actual grade trial presents before and after counts and an explicit adoption action',()=>{
  const before={grade:'甲级',total:10,scheduled:5,onTime:4,unplanned:5,late:1},after={...before,scheduled:7,onTime:6,unplanned:3};

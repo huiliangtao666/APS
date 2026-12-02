@@ -272,8 +272,8 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
      job.approvedRole!=='admin'||store&&(member?.status!=='active'||member.role!=='admin'))throw problem(403,'RULE_APPROVAL_REQUIRED','规则确认身份或提案已失效，未修改规则库。');
     const ruleLibrary=rulesLibrary.applyChanges(proposal.reply,{id:job.id,proposalId:proposal.id,actor:job.actor,role:job.approvedRole,
      name:job.approvedName,confirmedAt:job.confirmedAt,workspaceId:jobWorkspace(job)});
-    return save({...job,status:'completed',code:undefined,reply:{state:'applied',summary:'已按确认内容更新 '+ruleLibrary.affectedRules.length+' 条规则库记录。',
-     findings:ruleLibrary.affectedRules.map(rule=>(rule.action==='revise'?'修正':rule.action==='variant'?'按场景新增':'新增')+'：'+rule.title),
+    return save({...job,status:'completed',code:undefined,reply:{state:'applied',summary:'已更新 '+ruleLibrary.affectedRules.length+' 条规则。',
+     findings:ruleLibrary.affectedRules.map(rule=>(rule.action==='revise'?'修改':'新增')+'第'+rule.number+'条规则：'+rule.title),
      recommendations:['可在 AI 协作工作台 → 项目知识库 → 规则与约束查看；本次未修改排程算法、配置或生产计划。'],ruleLibrary}});
    }catch(error){return save({...job,status:'completed',code:error.code,reply:{state:'blocked',summary:error.message,findings:[],recommendations:['规则库未更新，请核对最新版本并重新形成提案。']}});}
   }

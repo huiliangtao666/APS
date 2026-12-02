@@ -520,7 +520,7 @@ export function ScheduleAnalysis({api,run,planId,pageLabel,planLabel,onSelectPla
     onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();minimizeWindow();}}}>
    <header onPointerDown={e=>{if(!(e.target as HTMLElement).closest('button,select,label'))beginGesture(e,'move');}}>
     <div className="aps-ai-window-title" tabIndex={0} role="group" aria-label="移动AI助手窗口，使用方向键" title="拖动标题移动窗口" onKeyDown={e=>adjustWithArrowKey(e,'move')}>
-     <AgentIcon/><div><h2 id={title}>AI排程助手</h2><p>{pageLabel}{planLabel&&<> · {planLabel}</>}{sessionId&&<> · 对话 <code title={sessionId}>{sessionId.slice(9,21)}</code></>}</p></div>
+     <AgentIcon/><div><h2 id={title}>AI排程助手</h2><p>{pageLabel}{planLabel&&<> · {planLabel}</>}</p></div>
     </div>
     <div className="aps-ai-window-actions">
      <button type="button" aria-label="刷新对话" title="刷新对话" onClick={recheck}><ToolbarIcon name="refresh"/></button>
