@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type {QueryApi} from './QueryReportsTypes';
@@ -14,16 +14,24 @@ function words(value:unknown):string{
  return value&&typeof value==='object'&&'props' in value?words((value as {props:{children?:unknown}}).props.children):'';
 }
 export function KnowledgeMarkdown({text,base,onOpen}:{text:string;base:string;onOpen:(link:KnowledgeLink)=>void}){
- const ref=useRef<HTMLDivElement>(null),ids=new Map<string,number>();
+ const ref=useRef<HTMLDivElement>(null);
  // Preserve the explicit chapter anchors used by the V2 baseline, without enabling HTML.
  const anchors=new Map(Array.from(text.matchAll(/<a\s+(?:id|name)=["']([\w.:-]+)["']\s*>\s*<\/a>\s*\n#{1,6}\s+([^\n]+)/gi),match=>[match[2].trim(),match[1]]));
  const markdown=text.replace(/<a\s+(?:id|name)=["']([\w.:-]+)["']\s*>\s*<\/a>/gi,'\n');
- const heading=(level:number,children:ReactNode)=>{
-  const slug=anchors.get(words(children))||words(children).toLowerCase().replace(/[^\p{L}\p{N}_\-\s]/gu,'').replace(/\s/g,'-');
-  const count=ids.get(slug)||0;ids.set(slug,count+1);
-  const props={id:'knowledge-heading-'+slug+(count?'-'+count:'')};
-  return level===1?<h1 {...props}>{children}</h1>:level===2?<h2 {...props}>{children}</h2>:level===3?<h3 {...props}>{children}</h3>:level===4?<h4 {...props}>{children}</h4>:level===5?<h5 {...props}>{children}</h5>:<h6 {...props}>{children}</h6>;
- };
+ // Assign anchors once per parsed document, independent of React's repeated rendering.
+ function headingIds(){return (tree:unknown)=>{
+  type Node={type:string;value?:string;children?:Node[];data?:{hProperties?:Record<string,unknown>}};
+  const ids=new Map<string,number>(),plain=(node:Node):string=>node.value||node.children?.map(plain).join('')||'';
+  function visit(node:Node){
+   if(node.type==='heading'){
+    const title=plain(node),slug=anchors.get(title)||title.toLowerCase().replace(/[^\p{L}\p{N}_\-\s]/gu,'').replace(/\s/g,'-');
+    const count=ids.get(slug)||0;ids.set(slug,count+1);
+    node.data={...node.data,hProperties:{...node.data?.hProperties,id:'knowledge-heading-'+slug+(count?'-'+count:'')}};
+   }
+   node.children?.forEach(visit);
+  }
+  visit(tree as Node);
+ };}
  function open(href:string,label:string){
   const resolved=resolveKnowledgeLink(href,base);if(!resolved)return;
   const target=new URL(resolved),current=new URL(base);
@@ -34,10 +42,9 @@ export function KnowledgeMarkdown({text,base,onOpen}:{text:string;base:string;on
   }
   onOpen({url:resolved,label});
  }
- return <div ref={ref} className="ai-knowledge-markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
+ return <div ref={ref} className="ai-knowledge-markdown"><Markdown remarkPlugins={[remarkGfm,headingIds]} skipHtml components={{
   a:({href,children})=>href?<button type="button" className="ai-inline-link" onClick={()=>open(href,words(children))}>{children}</button>:<span>{children}</span>,
   img:({src,alt})=>src?<button type="button" className="ai-inline-link" onClick={()=>open(src,alt||'图片')}>查看图片：{alt||'文档图片'}</button>:null,
-  h1:({children})=>heading(1,children),h2:({children})=>heading(2,children),h3:({children})=>heading(3,children),h4:({children})=>heading(4,children),h5:({children})=>heading(5,children),h6:({children})=>heading(6,children),
   table:({children})=><div className="ai-document-table"><table>{children}</table></div>,
  }}>{markdown}</Markdown></div>;
 }
@@ -52,7 +59,7 @@ export function KnowledgeReader({api,link,onOpen,onBack}:{api:QueryApi;link:Know
  },[api,link.url,attempt]);
  const data=result?.url===link.url?result.data:undefined,error=result?.url===link.url?result.error:undefined;
  return <section ref={ref} className="ai-knowledge-reader" aria-label="资料阅读">
-  <div className="ai-reader-toolbar"><button type="button" onClick={onBack}>← 返回</button><span>{link.label}</span></div>
+  <div className="ai-reader-toolbar"><button type="button" onClick={()=>{ref.current?.closest('.ai-column-detail')?.scrollTo({top:0});onBack();}}>← 返回</button><span>{link.label}</span></div>
   <header className="ai-record-header"><h2>{data?.title||link.label}</h2>{data?.state&&<p>{data.state}</p>}</header>
   {error?<p role="alert">{error} <button type="button" onClick={()=>setAttempt(v=>v+1)}>重试</button></p>:!data&&<p role="status">正在读取资料…</p>}
   {data&&<>
