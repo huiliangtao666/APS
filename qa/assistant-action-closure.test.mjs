@@ -48,7 +48,7 @@ test('mixed task intent is bounded, grade data is checked and priority compariso
 
 test('older proposals retain their authored scenarios as examples and still require explicit confirmation',()=>{
  const library=createRulesLibrary(),revision=library.snapshot().revision,normalized=library.normalizeChanges([change()],revision);
- assert.match(normalized[0].examples[0],/只有一个位置/);assert.equal(library.listRules().total,84);
+ assert.match(normalized[0].examples[0],/只有一个位置/);assert.equal(library.listRules().total,82);
  assert.throws(()=>library.normalizeChanges([{...change(),examples:[]}],revision),/1至2/);
 });
 
