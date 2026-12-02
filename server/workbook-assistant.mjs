@@ -457,7 +457,7 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   });
   if(permissions){
    const reviews=createRuleReviews({dataDir,rulesLibrary,canOperate:permissions.canOperate,read,save,
-    readJobs:()=>fs.readdirSync(dir).filter(name=>name.endsWith('.json')).map(name=>read(name.slice(0,-5))).filter(Boolean),
+    readJobs:()=>{try{return fs.readdirSync(dir).filter(name=>name.endsWith('.json')).map(name=>read(name.slice(0,-5))).filter(Boolean);}catch(error){if(error.code==='ENOENT')return [];throw error;}},
     sessionFor:(actor,proposal)=>{
      const run=workbook.readRun(proposal.identity.runId);
      if(!run)throw problem(409,'RULE_REVIEW_SOURCE','原分析所用的排程已不可读取，请重新分析后审核。');

@@ -140,3 +140,11 @@ test('a committed review receipt survives interrupted notification and restores 
  const restarted=f.reviews();restarted.recover();assert.equal(f.read(source.id).ruleReview.status,'approved');assert.ok(f.read(source.id).reply.ruleLibrary);assert.equal(f.library.listRules().total,before+1);
  restarted.recover();assert.equal(f.library.listRules().total,before+1);
 });
+
+test('review recovery tolerates a fresh preview with no assistant history directory',t=>{
+ const dataDir=fs.mkdtempSync(path.join(os.tmpdir(),'aps-empty-review-'));t.after(()=>fs.rmSync(dataDir,{recursive:true,force:true}));
+ const members=openStore(dataDir);members.initFirstAdmin(operator);const permissions=createUserPermissions({dataDir,members,env:{},authorize:(_req,_res,next)=>next()});
+ const assistant=createWorkbookAssistant({dataDir,env:{},permissions});
+ assert.doesNotThrow(()=>assistant.register(express.Router(),{readMetadata:()=>({datasets:[],runs:[]})}));
+ assert.equal(fs.existsSync(path.join(dataDir,'aps-assistant')),false);
+});
