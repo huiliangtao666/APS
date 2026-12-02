@@ -22,7 +22,7 @@ const records='/collaboration/business';
 const conversations='/workbooks/assistant/conversations';
 const displayTime=(value?:string)=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Singapore',hour12:false}):'';
 const entryDate=(item:Entry)=>item.updatedAt?displayTime(item.updatedAt):item.createdAt?.slice(0,10);
-const categories=[['requirements','需求设计'],['rules','规则与约束'],['code','代码'],['ontology','知识图谱'],['scenarios','验证场景'],['issues','问题'],['development','开发任务']] as const;
+const categories=[['requirements','需求设计'],['rules','规则与约束'],['code','代码'],['ontology','知识图谱'],['scenarios','验证场景'],['issues','问题']] as const;
 const progress:Record<string,string>={queued:'排队',submitting:'发送中',waiting:'等待处理',running:'处理中',calculating:'计算中',completed:'已完成',failed:'处理失败',cancelled:'已取消',interrupted:'已中断',unconfirmed:'回执待核实'};
 const requestText:Record<string,string>={consult:'排程咨询',plan:'调整计划','direct-plan':'直接试排','apply-plan':'确认调整计划',apply:'确认执行建议',rules:'优化规则'};
 

@@ -29,7 +29,7 @@ function harness(file,name,api){
 }
 test('knowledge tab enters the dedicated rules page without fetching a GitHub rules directory',async()=>{
  const calls=[],h=harness('CollaborationPanels.tsx','ProjectKnowledge',async url=>{calls.push(url);return {items:[]};});
- await h.flush();h.find(node=>node.type==='button'&&text(node)==='规则与约束').props.onClick();await h.flush();
+ await h.flush();assert.ok(!h.all().some(node=>node.type==='button'&&text(node)==='开发任务'));h.find(node=>node.type==='button'&&text(node)==='规则与约束').props.onClick();await h.flush();
  assert.ok(h.all().some(node=>node.type==='RulesKnowledge'));assert.ok(!calls.some(url=>url.includes('section=rules')));h.cleanup();
 });
 test('the ontology tab keeps its full graph through a dedicated searchable asset library',async()=>{
@@ -74,7 +74,7 @@ test('source reading and nested documents occupy the right pane, return to the s
  reader=h.find(node=>node.type==='KnowledgeReader');assert.equal(reader.props.link.label,'V2需求设计');reader.props.onBack();await h.flush();
  assert.ok(h.all().some(node=>typeof node.type==='function'&&node.type.name==='EntryDetail'));assert.equal(selected().props['aria-pressed'],true);
  entry.props.onOpen({label:'V2需求设计',url:'https://github.com/huiliangtao666/APS/blob/main/docs/design.md'});await h.flush();
- h.find(node=>node.type==='button'&&text(node)==='开发任务').props.onClick();await h.flush();assert.ok(!h.all().some(node=>node.type==='KnowledgeReader'));h.cleanup();
+ h.find(node=>node.type==='button'&&text(node)==='问题').props.onClick();await h.flush();assert.ok(!h.all().some(node=>node.type==='KnowledgeReader'));h.cleanup();
 });
 test('scenario type and business search select visible entries and retain their prototype/data associations',async()=>{
  const api=async()=>({items:[{id:'old',title:'生产与日结',validationKind:'scenario'},
