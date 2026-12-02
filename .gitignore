@@ -37,3 +37,6 @@ dist/
 /qa/evidence/fr034-keyboard-r1/final/*.aria.txt
 /qa/evidence/fr034-keyboard-r1/final/keyboard-report.json
 /qa/evidence/fr034-keyboard-r1/final/tests/*.log
+
+# Private validation originals are persisted by the app, never published to Git.
+/server/data/knowledge-assets/

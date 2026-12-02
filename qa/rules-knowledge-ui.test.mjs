@@ -42,6 +42,17 @@ test('source reading and nested documents occupy the right pane, return to the s
  entry.props.onOpen({label:'V2需求设计',url:'https://github.com/huiliangtao666/APS/blob/main/docs/design.md'});await h.flush();
  h.find(node=>node.type==='button'&&text(node)==='开发任务').props.onClick();await h.flush();assert.ok(!h.all().some(node=>node.type==='KnowledgeReader'));h.cleanup();
 });
+test('scenario type and business search select visible entries and retain their prototype/data associations',async()=>{
+ const api=async()=>({items:[{id:'old',title:'生产与日结',validationKind:'scenario'},
+  {id:'minute',title:'分钟排程与半小时刻度展示',validationKind:'prototype',assets:[{id:'equipment-minute',kind:'prototype',name:'分钟版.html'}]},
+  {id:'v2',title:'完整 V2.0 仿真数据',validationKind:'dataset'}]});
+ const h=harness('CollaborationPanels.tsx','ProjectKnowledge',api);await h.flush();h.find(n=>n.type==='button'&&text(n)==='验证场景').props.onClick();await h.flush();
+ h.find(n=>n.type==='button'&&text(n)==='交互原型（1）').props.onClick();await h.flush();
+ const entry=h.find(n=>typeof n.type==='function'&&n.type.name==='EntryDetail');assert.equal(entry.props.entry.id,'minute');assert.equal(entry.props.entry.assets[0].id,'equipment-minute');
+ h.find(n=>n.type==='button'&&text(n)==='全部（3）').props.onClick();await h.flush();
+ h.find(n=>n.type==='input'&&n.props.type==='search').props.onChange({target:{value:'V2.0'}});await h.flush();
+ assert.equal(h.find(n=>typeof n.type==='function'&&n.type.name==='EntryDetail').props.entry.id,'v2');h.cleanup();
+});
 test('rules list selects business details and sources, and filtering/searching stays read-only',async()=>{
  const calls=[],api=async(url,body)=>{assert.equal(body,undefined);calls.push(url);const parsed=new URL(url,'http://fixture.test');
   if(parsed.pathname==='/collaboration/rules')return listRules(Object.fromEntries(parsed.searchParams));

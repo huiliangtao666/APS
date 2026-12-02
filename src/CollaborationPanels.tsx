@@ -10,7 +10,7 @@ export type AgentRole={id:string;name:string;summary:string};
 type SourceLink={label:string;url:string};
 type Entry={id:string;title:string;number?:number;sequence?:number;fileCount?:number;meta?:string;status?:string;summary?:string;description?:string;
  createdAt?:string;updatedAt?:string;source?:string;roles?:string[];url?:string;links?:SourceLink[];sections?:{title:string;lines:string[]}[];
- attachments?:{label:string;file:string}[]};
+ attachments?:{label:string;file:string}[];validationKind?:'scenario'|'prototype'|'dataset';assets?:{id:string;kind:string;name:string;private?:boolean}[];relatedRules?:{id:string;number:number;title:string}[]};
 type RecordPage={items:Entry[];note?:string;links?:SourceLink[];limited?:boolean};
 type IssueEntry=Entry&{resolution:string;comments:{id:number;at:string;text:string}[]};
 type ConversationAccount={id:string;username:string;own:boolean};
@@ -98,6 +98,8 @@ function EntryDetail({entry,onOpen}:{entry:Entry;onOpen?:(link:KnowledgeLink)=>v
    </li>)}
   </ul></section>}
   {entry.id==='aps-ontology-v7'&&<OntologyGraph/>}
+  {!!entry.assets?.length&&<section className="ai-validation-links"><h3>交互原型与配套原件</h3><ul>{entry.assets.map(asset=><li key={asset.id}><button type="button" className="ai-inline-link" onClick={()=>onOpen?.({label:asset.name,url:'aps-asset:'+asset.id})}>{asset.kind==='prototype'?'体验交互原型':asset.kind==='text'?'查看独立算例':'查看完整数据与文件清单'}：{asset.name}</button>{asset.private&&<small> · 完整原件，仅 APS 成员可读</small>}</li>)}</ul></section>}
+  {!!entry.relatedRules?.length&&<section><h3>关联业务规则</h3><ul>{entry.relatedRules.map(rule=><li key={rule.id}><button type="button" className="ai-inline-link" onClick={()=>onOpen?.({label:rule.title,url:'aps-rule:'+rule.id})}>{rule.number}. {rule.title}</button></li>)}</ul><p className="ai-validation-boundary">此处关联业务主题，资料归档和原型体验不会自动提升规则成熟度。</p></section>}
   <Sources onOpen={onOpen} links={entry.url?[{label:'打开原记录',url:entry.url}]:entry.links}/>
  </>;
 }
@@ -105,20 +107,24 @@ function EntryDetail({entry,onOpen}:{entry:Entry;onOpen?:(link:KnowledgeLink)=>v
 export function ProjectKnowledge({api}:{api:QueryApi}){
  const [category,setCategory]=useState<(typeof categories)[number][0]>('requirements'),[selected,setSelected]=useState('');
  const [reading,setReading]=useState<KnowledgeLink[]>([]);
+ const [validationFilter,setValidationFilter]=useState(''),[validationSearch,setValidationSearch]=useState('');
  const onOpen=(link:KnowledgeLink)=>setReading(history=>[...history,link]);
  const recordsPage=useRecord<RecordPage>(api,category==='rules'?undefined:records+'?section='+category);
  const items=recordsPage.data?.items||[];
- const entry=items.find(item=>item.id===selected)||items[0];
+ const visible=category==='scenarios'?items.filter(item=>(!validationFilter||item.validationKind===validationFilter)&&(!validationSearch.trim()||[item.title,item.meta,item.summary,...(item.sections||[]).flatMap(section=>section.lines)].join(' ').toLocaleLowerCase().includes(validationSearch.trim().toLocaleLowerCase()))):items;
+ const entry=visible.find(item=>item.id===selected)||visible[0];
  const navigation=<nav className="ai-filter" aria-label="知识分类">{categories.map(([id,label])=><button key={id} type="button" aria-current={category===id?'page':undefined} onClick={()=>{setCategory(id);setSelected('');setReading([]);}}>{label}</button>)}</nav>;
  if(category==='rules')return <RulesKnowledge api={api} navigation={navigation}/>;
  return <WorkspaceColumns label="项目知识库" left={<>
   {navigation}
   <Status {...recordsPage}/>
-  <div className="ai-record-list">{items.map(item=><button type="button" key={item.id} aria-pressed={entry?.id===item.id} onClick={()=>{setSelected(item.id);setReading([]);}}>
+  {category==='scenarios'&&<div className="ai-validation-filters"><p>已归档 {items.length} 项验证资料，包含交互原型、完整场景和仿真数据。</p><label>查找验证资料<input type="search" value={validationSearch} onChange={event=>setValidationSearch(event.target.value)} placeholder="例如：分钟、UAT-09、五类查询"/></label><div className="ai-filter" aria-label="验证资料类型">{[['','全部'],['scenario','业务场景'],['prototype','交互原型'],['dataset','仿真数据']].map(([value,label])=><button key={value} type="button" aria-pressed={validationFilter===value} onClick={()=>{setValidationFilter(value);setSelected('');setReading([]);}}>{label}（{items.filter(item=>!value||item.validationKind===value).length}）</button>)}</div></div>}
+  <div className="ai-record-list">{visible.map(item=><button type="button" key={item.id} aria-pressed={entry?.id===item.id} onClick={()=>{setSelected(item.id);setReading([]);}}>
    <strong>{item.sequence?`${item.sequence}. `:''}{item.title}</strong>
    {(item.meta||item.number||item.status||entryDate(item))&&<small>{[item.meta,item.number&&`GitHub #${item.number}`,item.status,entryDate(item)].filter(Boolean).join(' · ')}</small>}
   </button>)}</div>
   {recordsPage.data&&!items.length&&<p>此处暂无记录。</p>}
+  {items.length>0&&!visible.length&&<p>没有符合条件的验证资料。</p>}
   {recordsPage.data?.limited&&<p>显示当前批次，完整清单见原入口。</p>}
   <Sources links={recordsPage.data?.links} onOpen={onOpen}/>
  </>} right={reading.length?<KnowledgeReader api={api} link={reading[reading.length-1]} onOpen={onOpen} onBack={()=>setReading(history=>history.slice(0,-1))}/>:<>

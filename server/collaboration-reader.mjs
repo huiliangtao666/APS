@@ -48,7 +48,7 @@ export function createKnowledgeReader({request,source,content,preview,business,l
   const canonical=root+'/'+target.kind+'/'+version.sha+(target.path?'/'+target.path:'');
   if(target.kind==='blob'){
    const result=await preview(target.path,version.sha);
-   return {kind:'document',title:result.name,url:canonical,path:target.path,ref:version.sha,text:result.preview,format:/\.md$/i.test(target.path)?'markdown':'text',note:result.note};
+   return {kind:'document',title:result.name,url:canonical,path:target.path,ref:version.sha,text:result.preview,format:/\.md$/i.test(target.path)?'markdown':/\.svg$/i.test(target.path)?'image-svg':'text',note:result.note};
   }
   const rows=target.path?await content(target.path,version.sha):await request(`/repos/${repo}/contents?ref=${version.sha}`);
   if(!Array.isArray(rows))fail('此位置不是资料目录。');

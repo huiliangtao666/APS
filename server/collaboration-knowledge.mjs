@@ -14,7 +14,7 @@ export const knowledgeCategories=[
 function fail(code,message,status=502){throw Object.assign(Error(message),{code,status});}
 export function safeKnowledgePath(value){
  if(typeof value!=='string'||value.length>600||value.includes('\\')||value.split('/').some(x=>!x||x==='.'||x==='..')||
-  !/^(?:(src|server|sample-data|qa|docs)(\/|$)|[^/]+\.md$)/i.test(value)||/[\x00-\x1f]/.test(value))fail('KNOWLEDGE_PATH','请选择仓库目录中的资料。',422);
+  !/^(?:(src|server|sample-data|qa|docs)(\/|$)|public\/prototypes(\/|$)|[^/]+\.md$)/i.test(value)||/[\x00-\x1f]/.test(value))fail('KNOWLEDGE_PATH','请选择仓库目录中的资料。',422);
  return value;
 }
 export function createKnowledge({fetcher=fetch,token=process.env.GITHUB_TOKEN}={}){
@@ -80,7 +80,7 @@ export function createKnowledge({fetcher=fetch,token=process.env.GITHUB_TOKEN}={
   const version=await source(ref),file=await content(path,version.sha);
   if(file.type!=='file')fail('KNOWLEDGE_FILE','请选择普通文件。',422);
   const meta={source:version,...record(file,version.sha)};
-  if(file.size>1048576||!/[.](md|txt|json|csv|mjs|cjs|js|ts|tsx|css|html|py|sh|yml|yaml)$/i.test(path))return {...meta,preview:null,note:'此文件暂不支持内嵌阅读（支持 1 MB 以内的文本文件）。请返回选择其他资料。'};
+  if(file.size>1048576||!/[.](md|txt|json|csv|mjs|cjs|js|ts|tsx|css|html|py|sh|yml|yaml|svg)$/i.test(path))return {...meta,preview:null,note:'此文件暂不支持内嵌阅读（支持 1 MB 以内的文本文件）。请返回选择其他资料。'};
   if(file.encoding!=='base64'||typeof file.content!=='string')fail('KNOWLEDGE_CONTENT','GitHub 未提供可预览文本。');
   const bytes=Buffer.from(file.content,'base64');return {...meta,preview:bytes.toString('utf8'),sha256:createHash('sha256').update(bytes).digest('hex')};
  }

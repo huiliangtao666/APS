@@ -1,4 +1,5 @@
 import {businessContent,developmentSummaries,workspaceRoles} from './collaboration-business-content.mjs';
+import {extraValidationEntries} from './collaboration-validation-content.mjs';
 import {countCodeFiles} from './collaboration-code-inventory.mjs';
 
 const repo='huiliangtao666/APS';
@@ -153,7 +154,8 @@ export function createBusinessRecords({request,content,source,projectAccess}){
  }
  async function business(section,role){
   if(Object.hasOwn(businessContent,section)){
-   const items=businessContent[section].map(item=>({...item,links:item.links.map(link=>link.path?readme(link.label,link.path):link)}));
+   const content=section==='scenarios'?[...businessContent[section].map(item=>({...item,validationKind:'scenario'})),...extraValidationEntries]:businessContent[section];
+   const items=content.map(item=>({...item,links:item.links.map(link=>link.path?readme(link.label,link.path):link)}));
    return numbered(section==='code'?await codeOverview(items):{items});
   }
   if(section==='issues')return numbered(await listIssues());

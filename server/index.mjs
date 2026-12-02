@@ -1,4 +1,5 @@
 import {createCollaborationRouter} from './collaboration-routes.mjs';
+import {createValidationAssetsRouter} from './collaboration-validation-assets.mjs';
 import {createCollaborationWorkflows} from './collaboration-workflows.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +30,7 @@ app.use(companionOperations(companionHandlers()));
 
 // The business router has a terminal /api 404; register assistant routes first.
 app.use('/api/collaboration',createCollaborationRouter({rules:rulesLibrary}));
+app.use('/api/collaboration/assets',createValidationAssetsRouter({dataDir}));
 app.use('/api/collaboration',createCollaborationWorkflows({dataDir}));
 app.use('/api/issues',createIssueRouter({dataDir}));
 app.use('/api',createBusinessRouter({dataDir,accessMode:'shared',workbookAssistant}));

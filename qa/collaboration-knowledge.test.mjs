@@ -108,10 +108,12 @@ test('library numbers start with the earliest item in each category and data lin
  assert.ok(designs.find(item=>item.id==='assistant').links.some(link=>link.url.endsWith('/pull/173')));
  assert.deepEqual(designs.map(item=>item.sequence),Array.from({length:designs.length},(_,i)=>designs.length-i));
  const {items:scenarios}=await knowledge.business('scenarios');
- assert.deepEqual(scenarios.map(item=>[item.id,item.sequence]),[['alternatives',4],['day',3],['joint',2],['material',1]]);
+ assert.equal(scenarios.length,38);
+ assert.deepEqual(scenarios.map(item=>item.sequence),Array.from({length:38},(_,i)=>38-i));
+ assert.deepEqual(scenarios.filter(item=>item.attachments).map(item=>item.id),['alternatives','day','joint','material']);
  for(const item of scenarios){
-  assert.ok(item.attachments.length);
-  for(const {file} of item.attachments){
+  assert.ok(item.attachments?.length||item.assets?.length);
+  for(const {file} of item.attachments||[]){
    assert.match(file,/^[a-z-]+\.zip$/);
    const bytes=readFileSync(new URL('../public/knowledge/validation/'+file,import.meta.url));
    assert.equal(bytes.readUInt32LE(),0x04034b50);
