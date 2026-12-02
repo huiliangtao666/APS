@@ -4,12 +4,12 @@ import type {QueryApi} from './QueryReportsTypes';
 
 const modifier={manual:'用户手工',assistant:'AI助手',capacity:'瓶颈分析'};
 type Entry={id:string;at:string;source:keyof typeof modifier};
-type Detail=Entry&{targets:string[];findings:string[];
+export type ChangeDetail=Entry&{conversation?:{speaker:string;text:string}[];targets:string[];findings:string[];
  affectedDemands:{id:string;status:string;beforeArrival:string|null;afterArrival:string|null;arrivalChanged:boolean;assignmentsChanged:boolean}[]};
 
 export function WorkbookChangeHistory({runId,label,api}:{runId:string;label:string;api:QueryApi}){
  const dialog=useRef<HTMLDialogElement>(null),request=useRef(0),title=useId();
- const [changes,setChanges]=useState<Entry[]>([]),[detail,setDetail]=useState<Detail>();
+ const [changes,setChanges]=useState<Entry[]>([]),[detail,setDetail]=useState<ChangeDetail>();
  const [selected,setSelected]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const url='/workbooks/runs/'+encodeURIComponent(runId)+'/assistant-changes';
  async function load(changeId?:string){
@@ -41,17 +41,13 @@ export function WorkbookChangeHistory({runId,label,api}:{runId:string;label:stri
      <td><button type="button" aria-pressed={selected===change.id} onClick={()=>void load(change.id)}>查看明细</button></td>
     </tr>)}</tbody>
    </table>}
-   {detail&&<section aria-label="修改明细">
-    {!!detail.targets.length&&<p>指定需求 {detail.targets.join('、')}</p>}
-    {!!detail.findings.length&&<ul>{detail.findings.map((line,i)=><li key={i}>{line}</li>)}</ul>}
-    {!!detail.affectedDemands.length&&<table>
-     <caption>其他受影响的需求（{detail.affectedDemands.length} 笔）</caption>
-     <thead><tr><th scope="col">需求编号</th><th scope="col">原预计到货</th><th scope="col">调整后预计到货</th><th scope="col">影响</th></tr></thead>
-     <tbody>{detail.affectedDemands.map(d=><tr key={d.id}><th scope="row">{d.id}</th><td>{d.beforeArrival||'—'}</td>
-      <td>{d.afterArrival||'—'}</td><td>{[d.status==='unplanned'?'改为未排':d.arrivalChanged?'到货时间变动':'',d.assignmentsChanged?'工序安排变动':''].filter(Boolean).join('、')}</td></tr>)}</tbody>
-    </table>}
-    {!detail.findings.length&&!detail.affectedDemands.length&&<p>本次修改暂无逐笔明细。</p>}
-   </section>}
+   {detail&&<WorkbookHistoryDetail detail={detail}/>}
   </dialog>
  </>;
+}
+
+export function WorkbookHistoryDetail({detail}:{detail:ChangeDetail}){
+ const messages=detail.conversation?.length?detail.conversation:[{speaker:'record',text:detail.source==='assistant'?'已采用 AI 助手建议的排程结果。':detail.source==='capacity'?'已采用瓶颈分析建议的排程结果。':'用户已手工采用这份排程结果。'}];
+ const labels:Record<string,string>={user:'用户确认',assistant:'AI 回复',record:'记录'};
+ return <section aria-label="修改明细">{messages.map((message,index)=><div key={index} className="workbook-history-message"><strong>{labels[message.speaker]||'记录'}</strong><p>{message.text}</p></div>)}</section>;
 }

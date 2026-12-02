@@ -86,3 +86,11 @@ test('HTTP search, pagination and detail retrieval are local, read-only and do n
  assert.equal(new Set(allPages).size,listRules().snapshot.ruleCount);
  assert.throws(()=>ruleDetails('../auth/members.json'));
 });
+
+test('descending rule pages start at the largest sequence without renumbering or sorting only the current page',()=>{
+ const first=listRules({order:'desc',limit:3}),second=listRules({order:'desc',limit:3,page:2});
+ assert.deepEqual(first.items.map(row=>row.number),[84,83,82]);assert.deepEqual(second.items.map(row=>row.number),[81,80,79]);
+ assert.deepEqual(listRules({order:'desc',q:'客户等级',limit:100}).items.map(row=>row.number),
+  listRules({q:'客户等级',limit:100}).items.map(row=>row.number).reverse());
+ assert.equal(ruleDetails(first.items[0].id).number,84);assert.throws(()=>listRules({order:'random'}),/顺序/);
+});

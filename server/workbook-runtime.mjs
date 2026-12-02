@@ -15,6 +15,7 @@ import {algorithms,searchTimeoutMs} from './workbook-optimization.mjs';
 import {registerWorkbookOptimization} from './workbook-optimization-routes.mjs';
 import {currentWorkbookRuns,workbookPlanId,workbookRunSummary} from './workbook-read-metadata.mjs';
 import {workbookQueryContext} from './workbook-query-report-context.mjs';
+import {workbookChangeConversation} from './workbook-change-conversation.mjs';
 function planChangeHistory(runs,head,plans){
  const byId=new Map(runs.filter(r=>r.datasetId===head.datasetId&&r.version===head.version).map(r=>[r.id,r]));
  const adopted=new Map(plans.filter(p=>p.datasetId===head.datasetId).flatMap(p=>p.planVersions||[]).map(v=>[v.runId,v]));
@@ -98,7 +99,9 @@ export function registerWorkbookRuns(router,ctx) {
   if(!meta)return res.status(404).json({error:'change_not_found',message:'未找到这笔历史修改。'});
   const revision=readRun(meta.id),outcome=revision?.assistantOutcome,change=revision?.assistantChange;
   const findings=outcome?.findings??(meta.source==='capacity'?['已采用瓶颈分析的排程结果。']:meta.source==='manual'?['用户已手工采用该排程结果。']:[]);
+  const confirmation=meta.source==='assistant'?ctx.assistantChangeConfirmation?.(revision):undefined;
   res.json({...meta,targets:change?.targets||[],before:change?.before,after:change?.after,
+   conversation:workbookChangeConversation({source:meta.source,outcome,change,confirmation}),
    findings,changedTasks:outcome?.changedTasks,affectedDemands:outcome?.affectedDemands||[]});
  }));
  router.get('/runs/:id/replenishment-plans',permission('read'),handle((req,res)=>{

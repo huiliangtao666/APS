@@ -29,7 +29,7 @@ export function RulesKnowledge({api,navigation}:{api:QueryApi;navigation:ReactNo
  useEffect(()=>{const timer=setTimeout(()=>{setSearch(query);setPage(1);},250);return()=>clearTimeout(timer);},[query]);
  useEffect(()=>{
   let active=true;setLoading(true);setListError('');
-  const params=new URLSearchParams({q:search,category,page:String(page)});
+  const params=new URLSearchParams({q:search,category,page:String(page),order:'desc'});
   api(endpoint+'?'+params).then((result:Listing)=>{if(active){setListing(result);setSelection(previous=>result.items.some(item=>item.id===previous)?previous:result.items[0]?.id||'');setLoading(false);}})
    .catch(error=>{if(active){setListError(error.message);setLoading(false);}});
   return()=>{active=false;};

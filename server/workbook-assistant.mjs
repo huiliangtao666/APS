@@ -133,8 +133,9 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   try{return JSON.parse(fs.readFileSync(file(id),'utf8'));}
   catch(error){if(error.code!=='ENOENT')throw error;}
  }
+ const conversationText=({mode,proposalId,text})=>mode==='apply-plan'&&proposalId&&/^确认调整排程\s*·/.test(text)?'采用建议的试排结果，更新当前计划。':text;
  const visible=({id,workspaceId,mode,status,createdAt,updatedAt,text,identity,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove,targets,imageFiles,dispatchInfo,callbackInfo,resultRecovery,replyStats,localExecution,executionPhase})=>
-  ({id,workspaceId:workspaceId||legacyWorkspace,mode,status,createdAt,updatedAt,text:mode==='apply-plan'&&proposalId&&/^确认调整排程\s*·/.test(text)?'采用建议的试排结果，更新当前计划。':text,sourceRunId:identity.runId,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove:mode==='plan'?allowMove:undefined,
+  ({id,workspaceId:workspaceId||legacyWorkspace,mode,status,createdAt,updatedAt,text:conversationText({mode,proposalId,text}),sourceRunId:identity.runId,reply,code,deliveryId,receipt,proposalId,confirmedAt,allowMove:mode==='plan'?allowMove:undefined,
    targets:mode==='plan'||mode==='direct-plan'?targets:undefined,imageFiles,dispatchInfo,callbackInfo,recoveredAt:resultRecovery?.at,
    localExecution,executionPhase,replyStats:replyStats??(reply?runStatistics({completedAt:resultRecovery?.completedAt},createdAt,callbackInfo?.at):undefined)});
  function save(job){
@@ -450,13 +451,13 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   router.get(base+'/conversations',conversationPrincipal,api((req,res)=>{
    const user=req.apsAssistant;
    const items=conversations(user).map(({turns,...item})=>({...item,count:turns.length,
-    title:[...turns].sort((a,b)=>a.createdAt.localeCompare(b.createdAt))[0]?.text?.slice(0,90)||'排程对话'}));
+    title:[...turns].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.text?.slice(0,90)||'排程对话'}));
    res.set('Cache-Control','private, no-store').json({user:user.name||'当前登录用户',scope:user.role==='admin'?'all':'own',items});
   }));
   router.get(base+'/conversations/:id',conversationPrincipal,api((req,res)=>{
    const [item]=conversations(req.apsAssistant,req.params.id);
    if(!item)throw problem(404,'ASSISTANT_CONVERSATION_NOT_FOUND','未找到可查看的排程对话。');
-   item.turns.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+   item.turns.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
    res.set('Cache-Control','private, no-store').json(item);
   }));
   router.get(base+'/history',principal,api(async(req,res)=>{
@@ -624,5 +625,12 @@ export function createWorkbookAssistant({dataDir,env=process.env,fetchRun=fetch,
   acceptResult({...received,replyStats:runStatistics(reply,job.createdAt,receivedAt)},result);
   res.sendStatus(204);
  });
- return {register,callback,status};
+ function changeConfirmation(run){
+  if(!run?.assistantJobId)return;
+  const job=read(run.assistantJobId);
+  if(!job||job.approvalId!==job.id||!job.confirmedAt||job.identity?.datasetId!==run.datasetId||job.identity?.version!==run.version||
+     job.identity?.runId!==run.assistantParentRunId||job.reply?.runId!==run.id||job.reply?.applied!==true)return;
+  return conversationText(job);
+ }
+ return {register,callback,status,changeConfirmation};
 }

@@ -71,9 +71,9 @@ test('collaboration archives group users for administrators and enforce ownershi
  assert.deepEqual(all.items.map(item=>[item.account.username,item.account.own,item.count]),[['admin',true,1],['planner.beta',false,1],['planner.alpha',false,2]]);
  assert.doesNotMatch(JSON.stringify(all),new RegExp(secretIssuer));
  const alpha=all.items.find(item=>item.account.username==='planner.alpha');
- assert.equal(alpha.title,'先看资源');
+ assert.equal(alpha.title,'再查工装');
  const detail=await (await get('admin','/'+alpha.id)).json();
- assert.deepEqual(detail.turns.map(turn=>turn.text),['先看资源','再查工装']);
+ assert.deepEqual(detail.turns.map(turn=>turn.text),['再查工装','先看资源']);
  assert.equal(detail.account.username,'planner.alpha');
  const mine=await (await get('planner.alpha')).json();
  assert.equal(mine.scope,'own');
@@ -348,6 +348,9 @@ test('assistant isolates users, returns consultation evidence, and saves a verif
  assert.deepEqual(changes.changes,[{id:saved.id,at:saved.assistantAppliedAt,source:'assistant'}]);
  const change=await (await request(historyUrl+'?changeId='+saved.id)).json();
  assert.deepEqual([...change.targets].sort(),targetIds);
+ assert.equal(change.conversation[0].speaker,'user');assert.equal(change.conversation[0].text,'请按建议调整当前计划。');
+ assert.ok(change.conversation.some(message=>message.text.includes('完整排入的需求由')));
+ assert.ok(!change.conversation.some(message=>targetIds.some(id=>message.text.includes(id))));
  assert.deepEqual(change.affectedDemands.map(item=>item.id).sort(),['N1','N3']);
  assert.equal(change.before.scheduled,2);
  assert.equal(change.after.scheduled,2);

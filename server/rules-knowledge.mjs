@@ -28,14 +28,16 @@ export function createRuleCatalog(records,revision){
    ...e.observations.map(o=>[o.id,o.title,...o.details].join(' ')),...e.sources.map(s=>s.path+' '+s.symbol)].join(' ').toLocaleLowerCase()]))};
 }
 
-export function listRules({q='',category='',kind='',page=1,limit=60}={},catalog=baseCatalog){
+export function listRules({q='',category='',kind='',page=1,limit=60,order='asc'}={},catalog=baseCatalog){
  const {entries,metadata,searchable}=catalog;
  if(typeof q!=='string'||q.length>300||typeof category!=='string'||typeof kind!=='string')fail('规则筛选条件无效。');
  if(category&&!metadata.groups.some(group=>group.id===category)||kind&&!metadata.kinds.some(group=>group.id===kind))fail('请选择现有规则分类。');
+ if(!['asc','desc'].includes(order))fail('请选择有效的规则显示顺序。');
  const n=Number(page),size=Number(limit);
  if(!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(size)||size<1||size>100)fail('规则清单页码无效。');
  const words=q.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
- const filtered=entries.filter(entry=>(!category||entry.category===category)&&(!kind||entry.sourceKinds.includes(kind))&&words.every(word=>searchable.get(entry.id).includes(word)));
+ const filtered=entries.filter(entry=>(!category||entry.category===category)&&(!kind||entry.sourceKinds.includes(kind))&&words.every(word=>searchable.get(entry.id).includes(word)))
+  .sort((a,b)=>order==='desc'?b.number-a.number:a.number-b.number);
  const pages=Math.max(1,Math.ceil(filtered.length/size)),current=Math.min(n,pages);
  return {snapshot:metadata.snapshot,groups:metadata.groups,kinds:metadata.kinds,total:filtered.length,page:current,pages,
   items:filtered.slice((current-1)*size,current*size).map(({id,number,title,summary,category,kind,sourceCount,sourceEntryCount,maturity})=>({id,number,title,summary,category,kind,sourceCount,sourceEntryCount,

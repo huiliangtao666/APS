@@ -4,6 +4,8 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {RuleChangeProposal,type RuleChange} from '../src/RuleChangeProposal';
 import {RulePlanTrial,trialBusinessSummary} from '../src/RulePlanTrial';
 import {AssistantReplyContent} from '../src/AssistantReplyContent';
+import {WorkbookHistoryDetail} from '../src/WorkbookChangeHistory';
+import {workbookChangeConversation} from '../server/workbook-change-conversation.mjs';
 const change:RuleChange={action:'variant',ruleId:'B-existing',before:{id:'B-existing',number:25,title:'原规则仍按正式场景采用。',description:['正式生产按原有保护范围执行。'],scope:'正式生产'},
  title:'隔离试验可以采用不同的保护范围。',examples:['隔离试验调整保护范围时，正式计划仍采用原来的保护范围。'],description:['仅在隔离试验使用新范围，不能混入正式计划。'],scope:'隔离试验',rationale:'用户需要验证另一个场景。',impact:'正式计划保持原状。',
  acceptance:['确认两种场景各自适用，且原规则仍可追溯。'],conflictsWith:['B-existing'],conflictResolution:'正式生产沿用原规则，隔离试验采用新条目，二者分别保留。'};
@@ -56,4 +58,16 @@ test('brief trial explanations compute totals and tradeoffs in complete business
 test('ordinary questions remain answers and do not ask the user to fill out a rule proposal',()=>{
  const html=renderToStaticMarkup(<AssistantReplyContent reply={{summary:'可以继续比较减少换型清洗的办法。',findings:['当前冻结排程提供了可核对的设备占用。'],recommendations:[]}} trialControls={{onApply:()=>{}}}/>);
  assert.ok(html.includes('可以继续比较减少换型清洗的办法。'));assert.ok(!html.includes('规则库尚未调整'));assert.ok(!html.includes('本轮尚未形成'));assert.ok(!html.includes('更新规则库'));
+});
+test('modification detail records the actual natural confirmation and response without enumerating identifiers',()=>{
+ const outcome={summary:'已采用客户等级优先的试排结果。',findings:['系统旧明细 DE400001、DE400002。'],affectedDemands:[{id:'DE400002',status:'unplanned',arrivalChanged:false,assignmentsChanged:true}]};
+ const conversation=workbookChangeConversation({source:'assistant',confirmation:'采用建议的试排结果，更新当前计划。',outcome,change:{before:{scheduled:400,late:52},after:{scheduled:433,late:45}}});
+ const html=renderToStaticMarkup(<WorkbookHistoryDetail detail={{id:'INTERNAL-REVISION-ID',at:'2026-12-01T10:00:00Z',source:'assistant',targets:['DE400001','DE400002'],findings:outcome.findings,affectedDemands:[],conversation}}/>);
+ for(const line of ['用户确认','采用建议的试排结果，更新当前计划。','AI 回复','已采用客户等级优先的试排结果。','完整排入的需求由400条变为433条','有1条原已排需求变为未排'])assert.ok(html.includes(line),line);
+ for(const value of ['DE400001','DE400002','INTERNAL-REVISION-ID','指定需求','系统旧明细'])assert.ok(!html.includes(value),value);
+});
+test('imported history without original dialogue states the saved action without fabricating a user quote',()=>{
+ const conversation=workbookChangeConversation({source:'assistant',outcome:{summary:'本次计划已更新。'}});
+ assert.equal(conversation[0].speaker,'record');assert.equal(conversation[0].text,'已采用 AI 助手建议的排程结果。');
+ assert.ok(!conversation.some(message=>message.speaker==='user'));
 });

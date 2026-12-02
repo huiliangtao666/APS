@@ -80,7 +80,7 @@ function IssuesDetail({api,entry}:{api:QueryApi;entry:Entry}){
   <h3>处理情况</h3>
   {detail.data.resolution&&<ReadableText value={detail.data.resolution}/>}
   {!detail.data.resolution&&!detail.data.comments.length&&<p>当前状态为{entry.status}。详细处理记录见原问题。</p>}
-  {detail.data.comments.map((comment,index)=><details key={comment.id} open={index===0}><summary>{displayTime(comment.at)} 的处理记录</summary><ReadableText value={comment.text}/></details>)}
+  {[...detail.data.comments].sort((a,b)=>b.at.localeCompare(a.at)).map((comment,index)=><details key={comment.id} open={index===0}><summary>{displayTime(comment.at)} 的处理记录</summary><ReadableText value={comment.text}/></details>)}
  </>}<Sources links={entry.url?[{label:'打开 Issue Log 原记录',url:entry.url}]:undefined}/></>;
 }
 
