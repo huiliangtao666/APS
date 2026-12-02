@@ -62,6 +62,6 @@ test('confirmed edits are visible through the actual knowledge API and contract 
  const reply=assistantReply(JSON.stringify({state:'proposal',summary:'调整本场景。',ruleChanges:[change()]}),['proposal','answer','blocked']);
  assert.equal(reply.ruleChanges[0].scope,change().scope);
  const instruction=assistantInstruction({mode:'rule',text:'减少换型',contextRef:{kind:'attachment',fileName:'context.json'}});
- assert.match(instruction,/context.ruleKnowledge/);assert.match(instruction,/variant/);assert.match(instruction,/等待用户确认/);
+ assert.match(instruction,/context.ruleKnowledge/);assert.match(instruction,/variant/);assert.match(instruction,/等待运营用户审核确认/);assert.match(instruction,/普通用户可以提出需求并获得建议，不能确认修改规则或代码/);
  const apply=assistantInstruction({mode:'apply',text:'确认',contextRef:{}});assert.match(apply,/不得自行修改任何文件/);
 });
