@@ -31,14 +31,14 @@ test('source reading and nested documents occupy the right pane, return to the s
  const api=async()=>({items:[{id:'v2',title:'V2 正式基线',links:[{label:'V2需求设计',url:'https://github.com/huiliangtao666/APS/blob/main/docs/design.md'}]}]});
  const h=harness('CollaborationPanels.tsx','ProjectKnowledge',api);await h.flush();
  const selected=()=>h.find(node=>node.type==='button'&&text(node)==='V2 正式基线');
- const entry=h.find(node=>node.type==='EntryDetail');
+ const entry=h.find(node=>typeof node.type==='function'&&node.type.name==='EntryDetail');
  entry.props.onOpen({label:'V2需求设计',url:'https://github.com/huiliangtao666/APS/blob/main/docs/design.md'});await h.flush();
  assert.equal(selected().props['aria-pressed'],true);
  let reader=h.find(node=>node.type==='KnowledgeReader');assert.equal(reader.props.link.label,'V2需求设计');
  reader.props.onOpen({label:'关联文档',url:'https://github.com/huiliangtao666/APS/blob/main/docs/related.md'});await h.flush();
  reader=h.find(node=>node.type==='KnowledgeReader');assert.equal(reader.props.link.label,'关联文档');reader.props.onBack();await h.flush();
  reader=h.find(node=>node.type==='KnowledgeReader');assert.equal(reader.props.link.label,'V2需求设计');reader.props.onBack();await h.flush();
- assert.ok(h.all().some(node=>node.type==='EntryDetail'));assert.equal(selected().props['aria-pressed'],true);
+ assert.ok(h.all().some(node=>typeof node.type==='function'&&node.type.name==='EntryDetail'));assert.equal(selected().props['aria-pressed'],true);
  entry.props.onOpen({label:'V2需求设计',url:'https://github.com/huiliangtao666/APS/blob/main/docs/design.md'});await h.flush();
  h.find(node=>node.type==='button'&&text(node)==='开发任务').props.onClick();await h.flush();assert.ok(!h.all().some(node=>node.type==='KnowledgeReader'));h.cleanup();
 });
