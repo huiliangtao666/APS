@@ -30,7 +30,8 @@ app.use(companionOperations(companionHandlers()));
 
 // The business router has a terminal /api 404; register assistant routes first.
 app.use('/api/collaboration',createCollaborationRouter({rules:rulesLibrary}));
-app.use('/api/collaboration/assets',createValidationAssetsRouter({dataDir}));
+// Originals are collected in this app's archive, independently of the dev business database.
+app.use('/api/collaboration/assets',createValidationAssetsRouter({dataDir,assetDir:path.resolve('server/data/knowledge-assets')}));
 app.use('/api/collaboration',createCollaborationWorkflows({dataDir}));
 app.use('/api/issues',createIssueRouter({dataDir}));
 app.use('/api',createBusinessRouter({dataDir,accessMode:'shared',workbookAssistant}));

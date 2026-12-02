@@ -6,8 +6,8 @@ import {praetorActor,readPraetorIdentityConfig,requireHuman} from '@praetor/lite
 import {openStore,subjectKey} from './auth/store.mjs';
 import {validationManifest} from './collaboration-validation.generated.mjs';
 const failure=(message,status=404)=>Object.assign(Error(message),{status,code:'VALIDATION_ASSET'});
-export function createValidationAssetsRouter({dataDir,env=process.env,authorize,manifest=validationManifest}={}){
- const router=Router(),dir=path.resolve(dataDir,'knowledge-assets');
+export function createValidationAssetsRouter({dataDir,assetDir=path.resolve(dataDir,'knowledge-assets'),env=process.env,authorize,manifest=validationManifest}={}){
+ const router=Router(),dir=path.resolve(assetDir);
  console.info('[validation-assets] store:',dir);
  const members=!authorize&&readPraetorIdentityConfig(env)?openStore(dataDir):null,identity=praetorActor({env});
  const privateAccess=authorize||((req,res,next)=>{

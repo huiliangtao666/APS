@@ -29,15 +29,15 @@ test('all historical prototypes and the 18 full UAT data groups are connected, w
 });
 async function fixture(t,options={}){
  const dataDir=fs.mkdtempSync(path.join(os.tmpdir(),'aps-knowledge-assets-'));
- fs.mkdirSync(path.join(dataDir,'knowledge-assets'));
+ const archive=path.join(dataDir,options.separateArchive?'original-archive':'knowledge-assets');fs.mkdirSync(archive);
  const original=Buffer.from('<!doctype html><h1>原型完整样例</h1><script>document.body.dataset.example="yes"</script>');
- const sha=createHash('sha256').update(original).digest('hex');fs.writeFileSync(path.join(dataDir,'knowledge-assets',sha),original);
+ const sha=createHash('sha256').update(original).digest('hex');fs.writeFileSync(path.join(archive,sha),original);
  const asset={id:'demo',name:'原型.html',kind:'prototype',private:true,sha256:sha,bytes:original.length,source:{archive:'上传包.zip'},files:[]};
  const manifest={assets:{demo:asset,public:{...asset,id:'public',private:false}}};
- const app=express();app.use('/assets',createValidationAssetsRouter({dataDir,env:{},manifest,...options}));
+ const app=express();app.use('/assets',createValidationAssetsRouter({dataDir,assetDir:archive,env:{},manifest,...options}));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
  t.after(async()=>{await new Promise(r=>server.close(r));fs.rmSync(dataDir,{recursive:true,force:true});});
- return {base:'http://127.0.0.1:'+server.address().port+'/assets',dataDir,original,sha};
+ return {base:'http://127.0.0.1:'+server.address().port+'/assets',dataDir,archive,original,sha};
 }
 test('private originals never fall back to unsigned identity, even though public source examples remain readable',async t=>{
  const f=await fixture(t);
@@ -52,6 +52,12 @@ test('authorized previews retain full bytes, download hashes and origin; corrupt
  const f=await fixture(t,{authorize:(_req,_res,next)=>next()});
  const preview=await fetch(f.base+'/demo'),body=await preview.json();assert.equal(preview.status,200);assert.equal(body.html,f.original.toString());assert.equal(body.sha256,f.sha);assert.match(preview.headers.get('cache-control'),/private.*no-store/);
  const download=await fetch(f.base+'/demo/download');assert.equal(download.status,200);assert.deepEqual(Buffer.from(await download.arrayBuffer()),f.original);assert.match(download.headers.get('content-disposition'),/attachment/);
- fs.writeFileSync(path.join(f.dataDir,'knowledge-assets',f.sha),Buffer.alloc(f.original.length,65));
+ fs.writeFileSync(path.join(f.archive,f.sha),Buffer.alloc(f.original.length,65));
  assert.equal((await fetch(f.base+'/demo')).status,503);assert.equal((await fetch(f.base+'/demo/download')).status,503);
+});
+test('changing the isolated business database cannot hide the existing original archive',async t=>{
+ const f=await fixture(t,{separateArchive:true,authorize:(_req,_res,next)=>next()});
+ assert.equal(fs.existsSync(path.join(f.dataDir,'knowledge-assets')),false);
+ assert.equal((await fetch(f.base+'/public')).status,200);
+ assert.equal((await fetch(f.base+'/demo')).status,200);
 });
