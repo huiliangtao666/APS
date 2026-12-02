@@ -15,8 +15,11 @@ function words(value:unknown):string{
 }
 export function KnowledgeMarkdown({text,base,onOpen}:{text:string;base:string;onOpen:(link:KnowledgeLink)=>void}){
  const ref=useRef<HTMLDivElement>(null),ids=new Map<string,number>();
+ // Preserve the explicit chapter anchors used by the V2 baseline, without enabling HTML.
+ const anchors=new Map(Array.from(text.matchAll(/<a\s+(?:id|name)=["']([\w.:-]+)["']\s*>\s*<\/a>\s*\n#{1,6}\s+([^\n]+)/gi),match=>[match[2].trim(),match[1]]));
+ const markdown=text.replace(/<a\s+(?:id|name)=["']([\w.:-]+)["']\s*>\s*<\/a>/gi,'\n');
  const heading=(level:number,children:ReactNode)=>{
-  const slug=words(children).toLowerCase().replace(/[^\p{L}\p{N}_\-\s]/gu,'').replace(/\s/g,'-');
+  const slug=anchors.get(words(children))||words(children).toLowerCase().replace(/[^\p{L}\p{N}_\-\s]/gu,'').replace(/\s/g,'-');
   const count=ids.get(slug)||0;ids.set(slug,count+1);
   const props={id:'knowledge-heading-'+slug+(count?'-'+count:'')};
   return level===1?<h1 {...props}>{children}</h1>:level===2?<h2 {...props}>{children}</h2>:level===3?<h3 {...props}>{children}</h3>:level===4?<h4 {...props}>{children}</h4>:level===5?<h5 {...props}>{children}</h5>:<h6 {...props}>{children}</h6>;
@@ -36,7 +39,7 @@ export function KnowledgeMarkdown({text,base,onOpen}:{text:string;base:string;on
   img:({src,alt})=>src?<button type="button" className="ai-inline-link" onClick={()=>open(src,alt||'图片')}>查看图片：{alt||'文档图片'}</button>:null,
   h1:({children})=>heading(1,children),h2:({children})=>heading(2,children),h3:({children})=>heading(3,children),h4:({children})=>heading(4,children),h5:({children})=>heading(5,children),h6:({children})=>heading(6,children),
   table:({children})=><div className="ai-document-table"><table>{children}</table></div>,
- }}>{text}</Markdown></div>;
+ }}>{markdown}</Markdown></div>;
 }
 export function KnowledgeReader({api,link,onOpen,onBack}:{api:QueryApi;link:KnowledgeLink;onOpen:(link:KnowledgeLink)=>void;onBack:()=>void}){
  const [result,setResult]=useState<{url:string;data?:Reading;error?:string}>(),[attempt,setAttempt]=useState(0);

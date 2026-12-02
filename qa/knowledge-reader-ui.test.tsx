@@ -10,3 +10,7 @@ test('document rendering preserves business structure while links stay in the de
  assert.equal(resolveKnowledgeLink('../README.md',base),'https://github.com/huiliangtao666/APS/blob/'+'a'.repeat(40)+'/docs/requirements/baselines/README.md');
  assert.equal(resolveKnowledgeLink('javascript:alert(1)',base),undefined);
 });
+test('the actual V2 chapter-anchor format survives HTML exclusion and keeps its chapter heading',()=>{
+ const html=renderToStaticMarkup(<KnowledgeMarkdown base={base} onOpen={()=>{}} text={'## 目录\n\n[业务目标](#chapter-2)\n\n<a id="chapter-2"></a>\n## 2 业务目标、范围与系统边界\n\n业务正文。'}/>);
+ assert.match(html,/<h2 id="knowledge-heading-chapter-2">2 业务目标、范围与系统边界<\/h2>/);assert.match(html,/业务正文/);assert.doesNotMatch(html,/<a /);
+});
