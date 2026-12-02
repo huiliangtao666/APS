@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {createAssetFilters} from './collaboration-asset-filters.mjs';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const fail=message=>{throw Object.assign(Error(message),{status:422,code:'DATA_ASSET_QUERY'});};
@@ -124,20 +125,23 @@ export function createDataAssetCatalog({graphText,schemaText}){
  const categories=[...assetCategories];categories.splice(7,0,{id:'variant',label:'关系场景与变体'});
  const counts=categories.map(c=>({...c,count:byCategory(c.id).length}));
  const search=new Map(rows.map(row=>[row.id,JSON.stringify([row.title,row.summary,row.kind,row.status,row.facts,row.sections,row.raw]).toLocaleLowerCase()]));
+ const assetFilters=createAssetFilters({rows,lookup,model});
  function select(options={}){
-  const {q='',category='',scope='',kind='',status='',page=1,limit=40}=options;
+  const {q='',category='',scope='',kind='',status='',facets='{}',page=1,limit=40}=options;
   if([q,category,scope,kind,status].some(v=>typeof v!=='string')||q.length>200||kind.length>100||status.length>100)fail('查询内容或筛选条件无效。');
   if(category&&!categories.some(c=>c.id===category)||scope&&!scopes.some(s=>s.id===scope))fail('请选择已登记的资产分类和资料来源。');
   const n=Number(page),size=Number(limit);if(!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(size)||size<1||size>100)fail('资产清单页码无效。');
   const words=q.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  let selected;try{selected=assetFilters.parse(category,facets);}catch(error){fail(error.message);}
   const candidates=rows.filter(row=>(!category||(category==='metric'?row.metric:row.category===category))&&(!scope||row.scope===scope)&&words.every(word=>search.get(row.id).includes(word)));
-  const items=candidates.filter(row=>(!kind||row.kind===kind)&&(!status||row.status===status));
+  const legacy=candidates.filter(row=>(!kind||row.kind===kind)&&(!status||row.status===status));
+  const items=legacy.filter(row=>assetFilters.matches(row,category,selected));
   const pages=Math.max(1,Math.ceil(items.length/size)),current=Math.min(n,pages);
-  return {items,current,pages,size,kinds:[...new Set(candidates.filter(row=>!status||row.status===status).map(row=>row.kind))].sort(),statuses:[...new Set(candidates.filter(row=>!kind||row.kind===kind).map(row=>row.status))].sort()};
+  return {items,current,pages,size,filters:assetFilters.options(category,legacy,selected),kinds:[...new Set(candidates.filter(row=>!status||row.status===status).map(row=>row.kind))].sort(),statuses:[...new Set(candidates.filter(row=>!kind||row.kind===kind).map(row=>row.status))].sort()};
  }
  const summary=row=>({id:row.id,title:row.title,category:row.category,scope:row.scope,kind:row.kind,status:row.status,summary:row.summary,table:row.table});
  return {
-  list(options){const {items,current,pages,size,kinds,statuses}=select(options);return {source,categories:counts,scopes,kinds,statuses,total:items.length,page:current,pages,
+  list(options){const {items,current,pages,size,kinds,statuses,filters}=select(options);return {source,categories:counts,scopes,kinds,statuses,filters,category:options?.category||'',total:items.length,page:current,pages,
    items:items.slice((current-1)*size,current*size).map(summary),totals:{assets:rows.length,currentTables:Object.keys(schema.tables).length,currentFields:Object.values(schema.tables).reduce((sum,t)=>sum+t.fields.length,0),graphTables:model.sourceTables.length,graphFields:model.sourceTables.reduce((sum,t)=>sum+t.fields.length,0),entities:model.nodes.length,properties:model.nodes.reduce((sum,n)=>sum+n.fields.length,0),sourceMappings:model.sourceMappings.length}};},
   detail(id){
    if(typeof id!=='string'||!/^DA-[a-f0-9]{20}$/.test(id)||!lookup.has(id))throw Object.assign(Error('未找到此数据资产。'),{status:404,code:'DATA_ASSET_NOT_FOUND'});

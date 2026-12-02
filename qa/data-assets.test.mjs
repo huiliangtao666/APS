@@ -52,6 +52,27 @@ test('the default directory covers every asset and facets remain usable after se
  const last=catalog.list({category:'field',limit:100,page:999});assert.equal(last.page,13);assert.equal(last.items.length,78);
  assert.throws(()=>catalog.list({status:['x']}),{status:422});
 });
+test('asset-specific facets filter actual field definitions, relation participants and source mappings',()=>{
+ const fields=catalog.list({category:'field'});
+ assert.deepEqual(fields.filters.map(item=>item.label),['所属表','数据类型']);
+ const fieldQuery={category:'field',facets:JSON.stringify({table:'物料主数据',datatype:'文字'}),limit:100};
+ const filtered=catalog.list(fieldQuery);assert.ok(filtered.total>0);
+ for(const row of filtered.items){const detail=catalog.detail(row.id);assert.equal(detail.table,'物料主数据');assert.equal(detail.facts.数据类型,'文字');}
+ const tableChoices=catalog.list({category:'field',facets:JSON.stringify({table:'物料主数据'})});
+ assert.deepEqual(tableChoices.filters.find(item=>item.key==='table').options,fields.filters.find(item=>item.key==='table').options,'retain other table choices after selecting a table');
+ const model=JSON.parse(graphText.match(/<script id="model" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+ const entities=new Map(model.nodes.map(item=>[item.id,item.title])),tables=new Map(model.sourceTables.map(item=>[item.id,item.title]));
+ const firstMapping=catalog.detail(catalog.list({category:'mapping',limit:1}).items[0].id),raw=firstMapping.raw;
+ const mapped=catalog.list({category:'mapping',facets:JSON.stringify({table:tables.get(raw.table),owner:entities.get(raw.owner)}),limit:100});assert.ok(mapped.total>0);
+ for(const item of mapped.items){const definition=catalog.detail(item.id).raw;assert.equal(tables.get(definition.table),tables.get(raw.table));assert.equal(entities.get(definition.owner),entities.get(raw.owner));}
+ const firstRelation=model.relations[0],involved=entities.get(firstRelation.a);
+ const relations=catalog.list({category:'definition',facets:JSON.stringify({entity:involved}),limit:100});assert.ok(relations.total>0);
+ for(const item of relations.items)assert.ok(catalog.detail(item.id).raw.applications.some(id=>{const relation=model.relations.find(item=>item.id===id);return [relation.a,relation.b].some(id=>entities.get(id)===involved);}));
+ assert.deepEqual(catalog.list({category:'property'}).filters.map(item=>item.label),['所属本体','属性角色']);
+ assert.deepEqual(catalog.list({category:'storage'}).filters,[],'six storage entries need no redundant constant dropdown');
+ for(const facets of ['[]','null','{bad',JSON.stringify({unknown:'x'}),JSON.stringify({table:['x']})])assert.throws(()=>catalog.list({category:'field',facets}),{status:422});
+ assert.throws(()=>catalog.list({category:'field',facets:{table:'x'}}),{status:422});
+});
 test('actual metadata routes expose read-only catalog and details without GitHub or business data calls',async t=>{
  const app=express();app.use('/collaboration',createCollaborationRouter({dataAssets:()=>catalog,knowledge:{},rules:{}}));
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));

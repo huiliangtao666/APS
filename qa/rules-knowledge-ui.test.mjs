@@ -19,7 +19,7 @@ function harness(file,name,api){
  const navigation={exports:{}};
  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/data-asset-navigation.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module:navigation,exports:navigation.exports});
  const require=name=>name==='./data-asset-navigation'?navigation.exports:name==='react'?react:name==='react/jsx-runtime'?{jsx:element,jsxs:element,Fragment:'fragment'}:new Proxy({}, {get:(_,key)=>String(key)});
- function expand(tree){if(Array.isArray(tree))return tree.map(expand);if(!tree||typeof tree!=='object')return tree;if(typeof tree.type==='function'&&['AssetDirectory','AssetOverview'].includes(tree.type.name))return expand(tree.type(tree.props));return {...tree,props:{...tree.props,children:expand(tree.props.children)}};}
+ function expand(tree){if(Array.isArray(tree))return tree.map(expand);if(!tree||typeof tree!=='object')return tree;if(typeof tree.type==='function'&&['AssetDirectory','AssetQuery','AssetPagination'].includes(tree.type.name))return expand(tree.type(tree.props));return {...tree,props:{...tree.props,children:expand(tree.props.children)}};}
  vm.runInNewContext(compiled,{module,exports:module.exports,require,URLSearchParams,setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id)});
  return {all:()=>nodes(tree),text:()=>text(tree),find(predicate){const result=nodes(tree).find(predicate);assert.ok(result,'missing expected element');return result;},async flush(){for(let n=0;n<45;n++){
   if(dirty){cursor=0;dirty=false;tree=module.exports[name]({api,navigation:element('nav',{children:'知识分类'})});if(typeof tree?.type==='function'&&tree.type.name==='WorkspaceColumns')tree=tree.type(tree.props);else if(tree?.type==='WorkspaceColumns')tree=element('section',{children:[tree.props.left,tree.props.right]});tree=expand(tree);}
@@ -39,7 +39,7 @@ test('the ontology tab keeps its full graph through a dedicated searchable asset
 });
 test('asset categories stay compact while the main directory supports search, paging, associated definitions and full back/forward history',async()=>{
  const calls=[],id='DA-'+'1'.repeat(20),other='DA-'+'2'.repeat(20);
- const api=async url=>{calls.push(url);if(!url.includes('?'))return {id:url.endsWith(other)?other:id,title:'物料编号',links:[],incoming:[],children:[],source:{},facts:{},sections:[]};return {items:[{id,title:'物料主数据',summary:'登记物料的业务标识和相关属性。',category:'table',scope:'current',kind:'输入',status:'当前结构声明'}],total:81,page:new URL(url,'http://fixture').searchParams.get('page')==='2'?2:1,pages:3,categories:[{id:'table',label:'数据原表与源结构',count:105},{id:'field',label:'表字段与数据字典',count:1278}],scopes:[{id:'current',label:'当前应用结构'}],kinds:['输入'],statuses:['当前结构声明'],totals:{assets:6266,currentTables:40,currentFields:514,graphTables:65,graphFields:764,entities:19,properties:574,sourceMappings:565}};};
+ const api=async url=>{calls.push(url);if(!url.includes('?'))return {id:url.endsWith(other)?other:id,title:'物料编号',links:[],incoming:[],children:[],source:{},facts:{},sections:[]};return {category:new URL(url,'http://fixture').searchParams.get('category'),filters:[{key:'scope',label:'资料来源',options:[{value:'current',label:'当前应用结构',count:81}]}],items:[{id,title:'物料主数据',summary:'登记物料的业务标识和相关属性。',category:'table',scope:'current',kind:'输入',status:'当前结构声明'}],total:81,page:new URL(url,'http://fixture').searchParams.get('page')==='2'?2:1,pages:3,categories:[{id:'table',label:'数据原表与源结构',count:105},{id:'field',label:'表字段与数据字典',count:1278}],scopes:[{id:'current',label:'当前应用结构'}],kinds:['输入'],statuses:['当前结构声明'],totals:{assets:6266,currentTables:40,currentFields:514,graphTables:65,graphFields:764,entities:19,properties:574,sourceMappings:565}};};
  const h=harness('DataAssetsLibrary.tsx','DataAssetsLibrary',api);await h.flush();
  assert.equal(new URL(calls[0],'http://fixture').searchParams.get('category'),'');
  assert.ok(!h.all().some(n=>n.type==='OntologyGraph'),'default is the full directory');
@@ -48,14 +48,15 @@ test('asset categories stay compact while the main directory supports search, pa
  h.find(n=>n.type==='button'&&text(n)==='下一页').props.onClick();await h.flush();assert.ok(calls.at(-1).includes('page=2'));
  h.find(n=>n.type==='input'&&n.props.type==='search').props.onChange({target:{value:'物料编号'}});await h.flush();assert.ok(calls.at(-1).includes('page=1'));
  h.find(n=>n.type==='button'&&text(n)==='下一页').props.onClick();await h.flush();
- const pane=h.find(n=>n.props['aria-label']==='数据资产浏览').props.ref;pane.current={scrollTop:640};
+ const pane=h.find(n=>n.props['aria-label']==='数据资产浏览').props.ref;pane.current={scrollTop:0};
+ const listPane=h.find(n=>n.props.className==='ai-asset-table-wrap').props.ref;listPane.current={scrollTop:640};
  h.find(n=>n.type==='button'&&text(n)==='物料主数据').props.onClick();await h.flush();
  assert.equal(pane.current.scrollTop,0);
  h.find(n=>typeof n.type==='function'&&n.type.name==='DataAssetDetail').props.onChoose(other);await h.flush();assert.ok(calls.at(-1).endsWith(other));
  h.find(n=>n.type==='button'&&text(n)==='← 后退').props.onClick();await h.flush();assert.ok(calls.at(-1).endsWith(id));
  h.find(n=>n.type==='button'&&text(n)==='前进 →').props.onClick();await h.flush();assert.ok(calls.at(-1).endsWith(other));
  h.find(n=>n.type==='button'&&text(n)==='返回资产清单').props.onClick();await h.flush();
- assert.equal(h.find(n=>n.type==='input').props.value,'物料编号');assert.equal(pane.current.scrollTop,640);
+ assert.equal(h.find(n=>n.type==='input').props.value,'物料编号');assert.equal(listPane.current.scrollTop,640);
  assert.match(h.text(),/显示第 51–81 项/);
  h.find(n=>n.type==='button'&&text(n).startsWith('完整知识图谱')).props.onClick();await h.flush();assert.ok(h.all().some(n=>n.type==='OntologyGraph'));
  assert.equal(h.find(n=>n.type==='button'&&text(n)==='前进 →').props.disabled,true,'new branch clears forward history');

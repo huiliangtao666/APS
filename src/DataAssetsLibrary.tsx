@@ -1,4 +1,4 @@
-import {useEffect,useReducer,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useReducer,useRef,useState,type ReactNode,type RefObject} from 'react';
 import type {QueryApi} from './QueryReportsTypes';
 import {OntologyGraph} from './OntologyGraph';
 import {KnowledgeReader,type KnowledgeLink} from './KnowledgeReader';
@@ -6,7 +6,8 @@ import {assetNavigation,initialAssetHistory,type AssetFilters,type AssetView} fr
 
 type Link={id:string;label:string;group:string;category?:string;scope?:string};
 type Row={id:string;title:string;summary:string;category:string;scope:string;kind:string;status:string};
-export type AssetListing={items:Row[];total:number;page:number;pages:number;categories:{id:string;label:string;count:number}[];scopes:{id:string;label:string}[];kinds:string[];statuses:string[];totals:{assets:number;currentTables:number;currentFields:number;graphTables:number;graphFields:number;entities:number;properties:number;sourceMappings:number}};
+type AssetFacet={key:string;label:string;options:{value:string;label:string;count:number}[]};
+export type AssetListing={category:string;filters:AssetFacet[];items:Row[];total:number;page:number;pages:number;categories:{id:string;label:string;count:number}[];scopes:{id:string;label:string}[];kinds:string[];statuses:string[];totals:{assets:number;currentTables:number;currentFields:number;graphTables:number;graphFields:number;entities:number;properties:number;sourceMappings:number}};
 type Detail=Row&{scopeLabel:string;categoryLabel:string;facts:Record<string,string|number|undefined>;sections:{title:string;lines:string[]}[];links:Link[];incoming:Link[];children:{id:string;label:string;type:string;unit:string;note:string}[];source:{file:string;sha256:string;version:string;codeSha?:string};raw:unknown};
 function useRead<T>(api:QueryApi,url:string|undefined){
  const [result,setResult]=useState<{url:string;data?:T;error?:string}>(),[attempt,setAttempt]=useState(0);
@@ -35,52 +36,51 @@ export function DataAssetDetail({detail,onChoose,onSource}:{detail:Detail;onChoo
 }
 
 const count=(value:number)=>value.toLocaleString('zh-CN');
-export function AssetOverview({data}:{data:AssetListing}){
- const total=data.totals,category=(id:string)=>data.categories.find(item=>item.id===id)?.count||0;
- const metrics=[
-  ['资产总数',total.assets,'全部来源的独立登记项'],
-  ['数据原表与源结构',category('table'),`当前应用 ${total.currentTables} · 完整图谱 ${total.graphTables}`],
-  ['表字段与数据字典',category('field'),`当前应用 ${total.currentFields} · 完整图谱 ${total.graphFields}`],
-  ['本体与业务对象',total.entities,`另有 ${total.properties} 项本体属性`],
-  ['关系应用',category('relation'),`采用 ${category('definition')} 项共享关系定义`],
-  ['来源映射',total.sourceMappings,'追溯源字段与本体属性的对应关系'],
- ] as const;
- return <dl className="ai-asset-statistics" aria-label="数据资产全貌">{metrics.map(([label,value,note])=><div key={label}><dt>{label}</dt><dd>{count(value)}</dd><small>{note}</small></div>)}</dl>;
+// Compact query and directory components keep the result area available for browsing.
+type DirectoryProps={data:AssetListing;filters:AssetFilters;onFilter:(patch:Partial<AssetFilters>)=>void;onChoose:(id:string)=>void;scrollRef?:RefObject<HTMLDivElement>};
+export function AssetQuery({data,filters,onFilter}:{data?:AssetListing;filters:AssetFilters;onFilter:DirectoryProps['onFilter']}){
+ const active=!!(filters.q||filters.scope||filters.kind||filters.status||Object.values(filters.facets).some(Boolean));
+ return <div className="ai-asset-query">
+  <input aria-label="搜索资产" type="search" maxLength={200} value={filters.q} placeholder="搜索资产名称、说明或字段…" onChange={event=>onFilter({q:event.target.value,page:1})}/>
+  {data?.filters.map(facet=><label key={facet.key}><span>{facet.label}</span><select aria-label={facet.label} value={filters.facets[facet.key]||''} onChange={event=>onFilter({facets:{...filters.facets,[facet.key]:event.target.value},page:1})}><option value="">全部</option>{facet.options.map(item=><option key={item.value} value={item.value}>{item.label}（{count(item.count)}）</option>)}</select></label>)}
+  {active&&<button type="button" className="ai-inline-link" onClick={()=>onFilter({q:'',scope:'',kind:'',status:'',facets:{},page:1})}>清除查询条件</button>}
+ </div>;
 }
 
-export function AssetDirectory({data,filters,onFilter,onChoose}:{data:AssetListing;filters:AssetFilters;onFilter:(patch:Partial<AssetFilters>)=>void;onChoose:(id:string)=>void}){
- const active=!!(filters.q||filters.scope||filters.kind||filters.status);
- const pagination=<nav className="ai-asset-pagination" aria-label="资产清单分页">
-   <label>每页<select value={filters.limit} onChange={event=>onFilter({limit:Number(event.target.value),page:1})}>{[25,50,100].map(size=><option key={size} value={size}>{size} 项</option>)}</select></label>
-   <button type="button" disabled={data.page<=1} onClick={()=>onFilter({page:1})}>首页</button>
-   <button type="button" disabled={data.page<=1} onClick={()=>onFilter({page:data.page-1})}>上一页</button>
-   <label>页码<select aria-label="跳转页码" value={data.page} onChange={event=>onFilter({page:Number(event.target.value)})}>{Array.from({length:data.pages},(_,index)=><option key={index+1} value={index+1}>{index+1} / {data.pages}</option>)}</select></label>
-   <button type="button" disabled={data.page>=data.pages} onClick={()=>onFilter({page:data.page+1})}>下一页</button>
-   <button type="button" disabled={data.page>=data.pages} onClick={()=>onFilter({page:data.pages})}>末页</button>
-  </nav>;
- return <section aria-label="资产清单">
-  <div className="ai-asset-results-heading"><h3>{data.categories.find(item=>item.id===filters.category)?.label||'全部资产'}</h3><p role="status">共 {count(data.total)} 项{data.total>0&&`，显示第 ${count((data.page-1)*filters.limit+1)}–${count(Math.min(data.page*filters.limit,data.total))} 项`}</p></div>
-  {active&&<p className="ai-asset-active-filters">当前条件：{[filters.q&&`关键词“${filters.q}”`,data.scopes.find(item=>item.id===filters.scope)?.label,filters.kind,filters.status].filter(Boolean).join(' · ')}<button type="button" className="ai-inline-link" onClick={()=>onFilter({q:'',scope:'',kind:'',status:'',page:1})}>清除查询条件</button></p>}
-  {data.pages>1&&pagination}
-  {!data.items.length?<p className="ai-notice">没有符合条件的资产，请调整搜索词或筛选条件。也可以选择左侧“全部资产”查看其他分类。</p>:<div className="ai-asset-table-wrap"><table className="ai-asset-directory"><thead><tr><th scope="col">资产名称与简要说明</th><th scope="col">分类</th><th scope="col">来源</th><th scope="col">性质与登记状态</th></tr></thead><tbody>{data.items.map(item=><tr key={item.id}><td><button type="button" className="ai-inline-link" onClick={()=>onChoose(item.id)}>{item.title}</button><p>{item.summary}</p></td><td>{data.categories.find(category=>category.id===item.category)?.label}</td><td>{data.scopes.find(scope=>scope.id===item.scope)?.label}</td><td>{item.kind}<small>{item.status}</small></td></tr>)}</tbody></table></div>}
-  {pagination}
+export function AssetPagination({data,filters,onFilter}:Pick<DirectoryProps,'data'|'filters'|'onFilter'>){
+ return <nav className="ai-asset-pagination" aria-label="资产清单分页">
+  <label>每页<select aria-label="每页条数" value={filters.limit} onChange={event=>onFilter({limit:Number(event.target.value),page:1})}>{[25,50,100].map(size=><option key={size} value={size}>{size}</option>)}</select></label>
+  <button type="button" disabled={data.page<=1} onClick={()=>onFilter({page:1})}>首页</button>
+  <button type="button" disabled={data.page<=1} onClick={()=>onFilter({page:data.page-1})}>上一页</button>
+  <select aria-label="跳转页码" value={data.page} onChange={event=>onFilter({page:Number(event.target.value)})}>{Array.from({length:data.pages},(_,index)=><option key={index+1} value={index+1}>{index+1} / {data.pages}</option>)}</select>
+  <button type="button" disabled={data.page>=data.pages} onClick={()=>onFilter({page:data.page+1})}>下一页</button>
+  <button type="button" disabled={data.page>=data.pages} onClick={()=>onFilter({page:data.pages})}>末页</button>
+ </nav>;
+}
+
+export function AssetDirectory({data,filters,onFilter,onChoose,scrollRef}:DirectoryProps){
+ return <section className="ai-asset-directory-section" aria-label="资产清单">
+  <div className="ai-asset-results-bar"><p role="status">共 {count(data.total)} 项{data.total>0&&` · 显示第 ${count((data.page-1)*filters.limit+1)}–${count(Math.min(data.page*filters.limit,data.total))} 项`}</p><AssetPagination data={data} filters={filters} onFilter={onFilter}/></div>
+  {!data.items.length?<p className="ai-notice">没有符合条件的资产，请调整搜索词或筛选条件。</p>:<div ref={scrollRef} className="ai-asset-table-wrap"><table className="ai-asset-directory"><thead><tr><th scope="col">资产名称与简要说明</th><th scope="col">分类</th><th scope="col">来源</th><th scope="col">性质与登记状态</th></tr></thead><tbody>{data.items.map(item=><tr key={item.id}><td><button type="button" className="ai-inline-link" onClick={()=>onChoose(item.id)}>{item.title}</button><p title={item.summary}>{item.summary}</p></td><td>{data.categories.find(category=>category.id===item.category)?.label}</td><td>{data.scopes.find(scope=>scope.id===item.scope)?.label}</td><td>{item.kind}<small>{item.status}</small></td></tr>)}</tbody></table></div>}
  </section>;
 }
 
 export function DataAssetsLibrary({api,navigation}:{api:QueryApi;navigation:ReactNode}){
- const [history,dispatch]=useReducer(assetNavigation,initialAssetHistory),pane=useRef<HTMLElement>(null);
+ const [history,dispatch]=useReducer(assetNavigation,initialAssetHistory),pane=useRef<HTMLElement>(null),listPane=useRef<HTMLDivElement>(null);
  const current=history.entries[history.index],filters=current.filters,target=current.target;
- const url='/collaboration/data-assets?'+new URLSearchParams({...filters,page:String(filters.page),limit:String(filters.limit)});
+ const url='/collaboration/data-assets?'+new URLSearchParams({...filters,facets:JSON.stringify(filters.facets),page:String(filters.page),limit:String(filters.limit)});
  const listing=useRead<AssetListing>(api,url),detail=useRead<Detail>(api,target.view==='detail'?'/collaboration/data-assets/'+encodeURIComponent(target.id):undefined);
  const data=listing.data,controls=data||listing.previous;
- const open=(next:AssetView)=>dispatch({type:'open',target:next,scrollTop:pane.current?.scrollTop||0});
- const move=(type:'back'|'forward'|'list')=>dispatch({type,scrollTop:pane.current?.scrollTop||0});
+ const scrollTop=()=>((target.view==='list'?listPane.current:pane.current)?.scrollTop)||0;
+ const open=(next:AssetView)=>dispatch({type:'open',target:next,scrollTop:scrollTop()});
+ const move=(type:'back'|'forward'|'list')=>dispatch({type,scrollTop:scrollTop()});
  const filter=(patch:Partial<AssetFilters>)=>dispatch({type:'filter',patch});
  const choose=(id:string)=>open({view:'detail',id});
  const source=(link:KnowledgeLink)=>open({view:'source',link});
  useEffect(()=>{
   if(target.view==='list'&&!listing.data||target.view==='detail'&&!detail.data)return;
-  if(pane.current)pane.current.scrollTop=current.scrollTop;
+  const element=target.view==='list'?listPane.current:pane.current;
+  if(element)element.scrollTop=current.scrollTop;
  },[current,listing.data,detail.data,target.view]);
  return <div className="ai-data-library">
   <div className="ai-data-top-navigation">{navigation}</div>
@@ -88,30 +88,24 @@ export function DataAssetsLibrary({api,navigation}:{api:QueryApi;navigation:Reac
    <aside className="ai-column-list" aria-label="数据资产分类">
     <h2>资产分类</h2>
     <nav className="ai-asset-categories" aria-label="按分类浏览资产">
-     <button type="button" aria-current={target.view!=='graph'&&!filters.category?'page':undefined} onClick={()=>dispatch({type:'category',category:'',scrollTop:pane.current?.scrollTop||0})}><span>全部资产</span><small>{controls?count(controls.totals.assets):'…'}</small></button>
-     {(controls?.categories||[]).map(item=><button key={item.id} type="button" aria-current={target.view!=='graph'&&filters.category===item.id?'page':undefined} onClick={()=>dispatch({type:'category',category:item.id,scrollTop:pane.current?.scrollTop||0})}><span>{item.label}</span><small>{count(item.count)}</small></button>)}
+     <button type="button" aria-current={target.view!=='graph'&&!filters.category?'page':undefined} onClick={()=>dispatch({type:'category',category:'',scrollTop:scrollTop()})}><span>全部资产</span><small>{controls?count(controls.totals.assets):'…'}</small></button>
+     {(controls?.categories||[]).map(item=><button key={item.id} type="button" aria-current={target.view!=='graph'&&filters.category===item.id?'page':undefined} onClick={()=>dispatch({type:'category',category:item.id,scrollTop:scrollTop()})}><span>{item.label}</span><small>{count(item.count)}</small></button>)}
      <button type="button" className="ai-asset-graph-tab" aria-current={target.view==='graph'?'page':undefined} onClick={()=>open({view:'graph'})}>完整知识图谱 <span aria-hidden="true">→</span></button>
     </nav>
    </aside>
-   <article ref={pane} className="ai-column-detail" aria-label="数据资产浏览">
+   <article ref={pane} className={`ai-column-detail ai-asset-browser${target.view==='list'?' is-list':''}`} aria-label="数据资产浏览">
+    <div className="ai-asset-toolbar">
     <nav className="ai-asset-history" aria-label="资产浏览历史">
      <button type="button" disabled={history.index===0} onClick={()=>move('back')}>← 后退</button>
      <button type="button" disabled={history.index===history.entries.length-1} onClick={()=>move('forward')}>前进 →</button>
      {target.view!=='list'&&<button type="button" onClick={()=>move('list')}>返回资产清单</button>}
-     <span>{target.view==='list'?'资产清单':target.view==='detail'?'资产详情':target.view==='graph'?'完整知识图谱':'来源资料'}</span>
+     {target.view!=='list'&&<span>{target.view==='detail'?'资产详情':target.view==='graph'?'完整知识图谱':'来源资料'}</span>}
     </nav>
+    {target.view==='list'&&<AssetQuery data={controls?.category===filters.category?controls:undefined} filters={filters} onFilter={filter}/>}
+    </div>
     {target.view==='list'?<>
-     <header className="ai-record-header"><h2>APS 数据资产</h2><p>查看资产全貌，搜索具体定义，并沿关联追溯字段、业务对象及来源。</p></header>
-     {controls&&<AssetOverview data={controls}/>}
-     <div className="ai-data-filters">
-      <label className="ai-asset-search">搜索资产<input type="search" maxLength={200} value={filters.q} placeholder="搜索名称、说明、字段、单位或来源路径；空格可组合关键词" onChange={event=>filter({q:event.target.value,page:1})}/></label>
-      <label>资料来源<select value={filters.scope} onChange={event=>filter({scope:event.target.value,kind:'',status:'',page:1})}><option value="">全部来源</option>{controls?.scopes.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-      <label>结构或定义性质<select value={filters.kind} onChange={event=>filter({kind:event.target.value,page:1})}><option value="">全部性质</option>{[...new Set([...(controls?.kinds||[]),filters.kind].filter(Boolean))].map(kind=><option key={kind} value={kind}>{kind}</option>)}</select></label>
-      <label>登记状态<select value={filters.status} onChange={event=>filter({status:event.target.value,page:1})}><option value="">全部状态</option>{[...new Set([...(controls?.statuses||[]),filters.status].filter(Boolean))].map(status=><option key={status} value={status}>{status}</option>)}</select></label>
-     </div>
      <Loading {...listing}/>
-     {data&&<AssetDirectory data={data} filters={filters} onFilter={filter} onChoose={choose}/>}
-     <p className="ai-data-summary">不同来源或版本分别登记；“数据指标”是本体属性的便捷分类，分类数量不宜直接相加。完整图谱的内容与交互仍可从左侧打开。</p>
+     {data&&<AssetDirectory data={data} filters={filters} onFilter={filter} onChoose={choose} scrollRef={listPane}/>}
     </>:target.view==='graph'?<><header className="ai-record-header"><h2>完整生产排程知识图谱</h2><p>保留 v7 的全部内容与交互。可返回资产清单继续查询具体定义。</p></header><OntologyGraph/></>:target.view==='source'?<KnowledgeReader api={api} link={target.link} onOpen={source} onBack={()=>move('back')}/>:<><Loading {...detail}/>{detail.data&&<DataAssetDetail detail={detail.data} onChoose={choose} onSource={source}/>}</>}
    </article>
   </section>
