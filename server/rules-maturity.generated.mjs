@@ -1,8 +1,8 @@
 // Generated preparation assessment, never an approval or test verdict.
 export const ruleMaturity={
   "schemaVersion": 1,
-  "assessedAt": "2026-12-02T04:53:26.483Z",
-  "sourceSha": "b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3",
+  "assessedAt": "2026-12-02T05:34:13.929Z",
+  "sourceSha": "0a1cdfdf7e5353d20d5997e4c94d175ec28e6553",
   "framework": {
     "title": "人机协同知识框架 · APS",
     "version": "20261201_v0.1",
@@ -52,7 +52,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "整单移动到后续班次时保留原有任务。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L315",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L315",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -79,7 +79,7 @@ export const ruleMaturity={
           "path": "qa/material-indicators.test.mjs",
           "scope": "区分已确认未开工与实际在制，缺少质检结论时不伪造合格数量。",
           "sha256": "e25d6939c5c5c1b674e124a0474f681da0e9271cbacb5ccb819b22c22f1f6f1d",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/material-indicators.test.mjs#L15",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/material-indicators.test.mjs#L15",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -105,7 +105,7 @@ export const ruleMaturity={
           "path": "qa/material-risk-card.test.mjs",
           "scope": "核对保存的日期与数量，原始库存和配方不冒充分配记录。",
           "sha256": "d5dc56b07df591d0d33393899c8fae83a7f9f3bb9c687fd4c773f9bb1e8c05ef",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/material-risk-card.test.mjs#L6",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/material-risk-card.test.mjs#L6",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -131,7 +131,7 @@ export const ruleMaturity={
           "path": "qa/query-reports.test.mjs",
           "scope": "检查尾窗、闰日、负日序及带偏移的分钟换算。",
           "sha256": "04a1244c2c400c9db4ba6b2da080ba45b610aa3f07f4ad769a993da602823e46",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/query-reports.test.mjs#L93",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/query-reports.test.mjs#L93",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -141,7 +141,7 @@ export const ruleMaturity={
           "path": "qa/material-risk-card.test.mjs",
           "scope": "历史运行使用自己保存的分钟原点。",
           "sha256": "d5dc56b07df591d0d33393899c8fae83a7f9f3bb9c687fd4c773f9bb1e8c05ef",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/material-risk-card.test.mjs#L26",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/material-risk-card.test.mjs#L26",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -167,7 +167,7 @@ export const ruleMaturity={
           "path": "src/lib/orders.test.mjs",
           "scope": "预测保留独立类型，数量不跨单位转换。",
           "sha256": "6ad98ef7140b7a6e12bcbbda120795f690ab5abec73fe7633c71f9bc7f29b268",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/orders.test.mjs#L31",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/orders.test.mjs#L31",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -177,7 +177,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "不同策略使用同一冻结需求集合。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L200",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L200",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -203,7 +203,7 @@ export const ruleMaturity={
           "path": "src/lib/line-scope.test.mjs",
           "scope": "跨多条产线的订单会被拒绝。",
           "sha256": "6eda6c7474c4ba7f280c17022404af9530c2b9dd815a015f4f5ddd34c2648c01",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/line-scope.test.mjs#L16",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/line-scope.test.mjs#L16",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -213,7 +213,7 @@ export const ruleMaturity={
           "path": "src/lib/line-scope.test.mjs",
           "scope": "属于其他产线的资源不能混入。",
           "sha256": "6eda6c7474c4ba7f280c17022404af9530c2b9dd815a015f4f5ddd34c2648c01",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/line-scope.test.mjs#L21",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/line-scope.test.mjs#L21",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -255,7 +255,7 @@ export const ruleMaturity={
           "path": "src/lib/master-data.test.mjs",
           "scope": "订单、路线和资源依赖中的未知物料或产品引用会被指出。",
           "sha256": "8d7a81072d02aaa46cf0cf7a11985822799478f0deee81ea31047dac950293ad",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/master-data.test.mjs#L21",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/master-data.test.mjs#L21",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -281,7 +281,7 @@ export const ruleMaturity={
           "path": "qa/pack-batch.test.mjs",
           "scope": "按显式系数换算千克、件、袋和小时、分钟。",
           "sha256": "070515666815c7c220d8082b3128cb7b389946e649029b38503d8910ef1b729a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/pack-batch.test.mjs#L29",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/pack-batch.test.mjs#L29",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -307,7 +307,7 @@ export const ruleMaturity={
           "path": "src/lib/material-allocation.test.mjs",
           "scope": "0.1kg缺口不会被容差抹掉，未就绪批次不能耗用。",
           "sha256": "636d0508f5aeab7508af7ef7941620d3c89b05dad23e56e4777e933005dc196a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/material-allocation.test.mjs#L46",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/material-allocation.test.mjs#L46",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -333,7 +333,7 @@ export const ruleMaturity={
           "path": "qa/solver-choice-exact.test.mjs",
           "scope": "保留原始六位配方与收率，不二次扣收率。",
           "sha256": "d76c6b2553988e34b7007d747fc50af78da4dce3da6c985298b6b35b1a84f013",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/solver-choice-exact.test.mjs#L43",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/solver-choice-exact.test.mjs#L43",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -359,7 +359,7 @@ export const ruleMaturity={
           "path": "src/lib/bom-config.test.mjs",
           "scope": "重复版本行及版本内不一致的生效日期被拒绝。",
           "sha256": "7159e93367c7cc3de6acc56b33e07d5f1e056233cc1c53a7c66835d174a6bf0f",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/bom-config.test.mjs#L19",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/bom-config.test.mjs#L19",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -369,7 +369,7 @@ export const ruleMaturity={
           "path": "src/lib/material-allocation.test.mjs",
           "scope": "投料日期下的效期和配方生效边界保持一致。",
           "sha256": "636d0508f5aeab7508af7ef7941620d3c89b05dad23e56e4777e933005dc196a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/material-allocation.test.mjs#L60",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/material-allocation.test.mjs#L60",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -396,7 +396,7 @@ export const ruleMaturity={
           "path": "qa/bom-loss-selftest.mjs",
           "scope": "用明确配方核对加权产出与总收率。",
           "sha256": "6c21137bac5266c5e1a2e0e5868497552d0cd5627bf35c768fc5b4271f6d9d21",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/bom-loss-selftest.mjs#L14",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/bom-loss-selftest.mjs#L14",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -406,7 +406,7 @@ export const ruleMaturity={
           "path": "qa/bom-loss-selftest.mjs",
           "scope": "检查显式零、继承与清除覆盖的差别。",
           "sha256": "6c21137bac5266c5e1a2e0e5868497552d0cd5627bf35c768fc5b4271f6d9d21",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/bom-loss-selftest.mjs#L19",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/bom-loss-selftest.mjs#L19",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -432,7 +432,7 @@ export const ruleMaturity={
           "path": "qa/delivery.test.mjs",
           "scope": "用明确的完工与等待分钟计算条件性交付日期。",
           "sha256": "4f5c77bf9b8f3157a31b621ddb201919d4522b6682c5e31a4fac0c76683c32e5",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/delivery.test.mjs#L13",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/delivery.test.mjs#L13",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -442,7 +442,7 @@ export const ruleMaturity={
           "path": "qa/delivery.test.mjs",
           "scope": "缺等待条件保留未知，不自动当零。",
           "sha256": "4f5c77bf9b8f3157a31b621ddb201919d4522b6682c5e31a4fac0c76683c32e5",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/delivery.test.mjs#L18",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/delivery.test.mjs#L18",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -468,7 +468,7 @@ export const ruleMaturity={
           "path": "src/lib/material-allocation.test.mjs",
           "scope": "一起检查质量、数量、可用时点与到期资格。",
           "sha256": "636d0508f5aeab7508af7ef7941620d3c89b05dad23e56e4777e933005dc196a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/material-allocation.test.mjs#L20",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/material-allocation.test.mjs#L20",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -478,7 +478,7 @@ export const ruleMaturity={
           "path": "qa/delivery.test.mjs",
           "scope": "交付边界仍保留条件性与未知项。",
           "sha256": "4f5c77bf9b8f3157a31b621ddb201919d4522b6682c5e31a4fac0c76683c32e5",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/delivery.test.mjs#L18",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/delivery.test.mjs#L18",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -520,7 +520,7 @@ export const ruleMaturity={
           "path": "src/lib/material-allocation.test.mjs",
           "scope": "质量、时间、效期与余额同时满足才进入批次分配。",
           "sha256": "636d0508f5aeab7508af7ef7941620d3c89b05dad23e56e4777e933005dc196a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/material-allocation.test.mjs#L20",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/material-allocation.test.mjs#L20",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -546,7 +546,7 @@ export const ruleMaturity={
           "path": "src/lib/material-allocation.test.mjs",
           "scope": "质量、时间、效期与余额同时满足才进入批次分配。",
           "sha256": "636d0508f5aeab7508af7ef7941620d3c89b05dad23e56e4777e933005dc196a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/material-allocation.test.mjs#L20",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/material-allocation.test.mjs#L20",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -572,7 +572,7 @@ export const ruleMaturity={
           "path": "src/lib/expected-supply.test.mjs",
           "scope": "到货本身不构成可用，仍需满足放行条件。",
           "sha256": "826de3ad32133a12db7c5c1325e6beda541c5e46609d4f99a1fa8aedca61ba19",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/expected-supply.test.mjs#L9",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/expected-supply.test.mjs#L9",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -582,7 +582,7 @@ export const ruleMaturity={
           "path": "src/lib/material-allocation.test.mjs",
           "scope": "预计供给保留条件、延迟、质量和分配上限。",
           "sha256": "636d0508f5aeab7508af7ef7941620d3c89b05dad23e56e4777e933005dc196a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/material-allocation.test.mjs#L38",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/material-allocation.test.mjs#L38",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -656,7 +656,7 @@ export const ruleMaturity={
           "path": "src/lib/material-allocation.test.mjs",
           "scope": "缺料不提交、重试不重复耗料、过期事务不覆盖新分配。",
           "sha256": "636d0508f5aeab7508af7ef7941620d3c89b05dad23e56e4777e933005dc196a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/material-allocation.test.mjs#L56",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/material-allocation.test.mjs#L56",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -682,7 +682,7 @@ export const ruleMaturity={
           "path": "qa/material-indicators.test.mjs",
           "scope": "有效供给只抵扣一次，保留其他需求的占用。",
           "sha256": "e25d6939c5c5c1b674e124a0474f681da0e9271cbacb5ccb819b22c22f1f6f1d",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/material-indicators.test.mjs#L8",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/material-indicators.test.mjs#L8",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -708,7 +708,7 @@ export const ruleMaturity={
           "path": "src/lib/process-config.test.mjs",
           "scope": "检查缺失、重复、悬空和循环路线。",
           "sha256": "b459e98c11bda551fb329a77eee7c5930efbcbef0f4603e24ed0ab27b8a7ddb2",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/process-config.test.mjs#L20",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/process-config.test.mjs#L20",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -734,7 +734,7 @@ export const ruleMaturity={
           "path": "qa/pack-batch.test.mjs",
           "scope": "合并包装按一次作业取整，包装工时与固定热加工分别计算。",
           "sha256": "070515666815c7c220d8082b3128cb7b389946e649029b38503d8910ef1b729a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/pack-batch.test.mjs#L14",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/pack-batch.test.mjs#L14",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -744,7 +744,7 @@ export const ruleMaturity={
           "path": "qa/production-batches.test.mjs",
           "scope": "拆批后保留数量、来源与固定历时。",
           "sha256": "9cc234a25b6911e75f021b0a0dcd3a246f60fc638619bd4044ca82ff8857aa12",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/production-batches.test.mjs#L11",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/production-batches.test.mjs#L11",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -770,7 +770,7 @@ export const ruleMaturity={
           "path": "src/lib/process-cooling.test.mjs",
           "scope": "等待10分钟合法，11分钟超限，检查器拒绝错误候选。",
           "sha256": "3ea79b9066ac979e5e3757b22e719094700bc6d22a5f12c0bde40931e7781d1d",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/process-cooling.test.mjs#L38",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/process-cooling.test.mjs#L38",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -796,7 +796,7 @@ export const ruleMaturity={
           "path": "qa/issue6-calendar.test.mjs",
           "scope": "停工、连续不可拆段及未知时刻不能误判通过。",
           "sha256": "dd96a2bb588d12ce285c8fbdde0a8f2ed85b6071ea45ccaf97a6921125b7de84",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/issue6-calendar.test.mjs#L14",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/issue6-calendar.test.mjs#L14",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -822,7 +822,7 @@ export const ruleMaturity={
           "path": "qa/minute-runtime-regression.test.mjs",
           "scope": "插入更早任务时，后续已保留清洗方向仍然合法。",
           "sha256": "cad8f6a1d1fbbeca8f2bc629ba93a5500ac9b9fce8757b6da22d221bf4a6b9f6",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/minute-runtime-regression.test.mjs#L12",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/minute-runtime-regression.test.mjs#L12",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -848,7 +848,7 @@ export const ruleMaturity={
           "path": "qa/production-batches.test.mjs",
           "scope": "检查恰好容量及刚超过容量的边界。",
           "sha256": "9cc234a25b6911e75f021b0a0dcd3a246f60fc638619bd4044ca82ff8857aa12",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/production-batches.test.mjs#L20",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/production-batches.test.mjs#L20",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -858,7 +858,7 @@ export const ruleMaturity={
           "path": "qa/production-batches.test.mjs",
           "scope": "不同产品、配方、路线或程序不能合并。",
           "sha256": "9cc234a25b6911e75f021b0a0dcd3a246f60fc638619bd4044ca82ff8857aa12",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/production-batches.test.mjs#L36",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/production-batches.test.mjs#L36",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -884,7 +884,7 @@ export const ruleMaturity={
           "path": "qa/production-batches.test.mjs",
           "scope": "检查恰好容量及刚超过容量的边界。",
           "sha256": "9cc234a25b6911e75f021b0a0dcd3a246f60fc638619bd4044ca82ff8857aa12",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/production-batches.test.mjs#L20",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/production-batches.test.mjs#L20",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -894,7 +894,7 @@ export const ruleMaturity={
           "path": "qa/production-batches.test.mjs",
           "scope": "不同产品、配方、路线或程序不能合并。",
           "sha256": "9cc234a25b6911e75f021b0a0dcd3a246f60fc638619bd4044ca82ff8857aa12",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/production-batches.test.mjs#L36",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/production-batches.test.mjs#L36",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -920,7 +920,7 @@ export const ruleMaturity={
           "path": "qa/pack-batch.test.mjs",
           "scope": "合并包装606袋一次取整到610袋。",
           "sha256": "070515666815c7c220d8082b3128cb7b389946e649029b38503d8910ef1b729a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/pack-batch.test.mjs#L14",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/pack-batch.test.mjs#L14",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -930,7 +930,7 @@ export const ruleMaturity={
           "path": "qa/pack-batch.test.mjs",
           "scope": "真实分开作业分别取整，不共享余数。",
           "sha256": "070515666815c7c220d8082b3128cb7b389946e649029b38503d8910ef1b729a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/pack-batch.test.mjs#L20",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/pack-batch.test.mjs#L20",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -956,7 +956,7 @@ export const ruleMaturity={
           "path": "src/lib/process-config.test.mjs",
           "scope": "核对设备编号唯一及对应工序适用关系。",
           "sha256": "b459e98c11bda551fb329a77eee7c5930efbcbef0f4603e24ed0ab27b8a7ddb2",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/process-config.test.mjs#L58",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/process-config.test.mjs#L58",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -982,7 +982,7 @@ export const ruleMaturity={
           "path": "src/lib/independent-verification.test.mjs",
           "scope": "独立检查器对多线、设备重叠和过早后序报警。",
           "sha256": "6a4d9f8a74f500025c8b694c3e871d08e0e9a2f6e8c4590969c6c9ef88199ff4",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/independent-verification.test.mjs#L23",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/independent-verification.test.mjs#L23",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1009,7 +1009,7 @@ export const ruleMaturity={
           "path": "qa/joint-resources.test.mjs",
           "scope": "两批各600kg不能同时占用1000kg冷却空间。",
           "sha256": "6d37544e977359c249c72d6e6227a3951db5acc9df0311a60b85c94314fb9505",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/joint-resources.test.mjs#L29",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/joint-resources.test.mjs#L29",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1035,7 +1035,7 @@ export const ruleMaturity={
           "path": "qa/joint-resources.test.mjs",
           "scope": "加工前取得与加工后延迟归还都计入占用。",
           "sha256": "6d37544e977359c249c72d6e6227a3951db5acc9df0311a60b85c94314fb9505",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/joint-resources.test.mjs#L24",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/joint-resources.test.mjs#L24",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1045,7 +1045,7 @@ export const ruleMaturity={
           "path": "qa/parameter-business-binding.test.mjs",
           "scope": "同一物理池允许多个工具引用，但拒绝重复物理工具。",
           "sha256": "5a8cb35cd06eb4f9156c304cba54a65df99e5c9851d43022be6ac98ac1221b8d",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/parameter-business-binding.test.mjs#L16",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/parameter-business-binding.test.mjs#L16",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1071,7 +1071,7 @@ export const ruleMaturity={
           "path": "qa/b08-test-core.test.mjs",
           "scope": "同一物理池有多种技能也不会增加人数。",
           "sha256": "e2ff6c253fce103c957747570b25b20915d665313e80234099f8c0375df2f1a0",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/b08-test-core.test.mjs#L13",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/b08-test-core.test.mjs#L13",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1097,7 +1097,7 @@ export const ruleMaturity={
           "path": "qa/dec0203.test.mjs",
           "scope": "人员资格替代不自动反向、传递，参与时段与整段占用分别核对。",
           "sha256": "9a80624c0cdf94d05b2055355ac9b3d1ca1878d11772f59fab427051c8e1687b",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/dec0203.test.mjs#L19",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/dec0203.test.mjs#L19",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1123,7 +1123,7 @@ export const ruleMaturity={
           "path": "qa/dec0203.test.mjs",
           "scope": "多窗口释放间隙，重叠窗口不重复计数，并检查班次边界。",
           "sha256": "9a80624c0cdf94d05b2055355ac9b3d1ca1878d11772f59fab427051c8e1687b",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/dec0203.test.mjs#L30",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/dec0203.test.mjs#L30",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1165,7 +1165,7 @@ export const ruleMaturity={
           "path": "qa/issue6-calendar.test.mjs",
           "scope": "唯一继承可用，多义继承拒绝。",
           "sha256": "dd96a2bb588d12ce285c8fbdde0a8f2ed85b6071ea45ccaf97a6921125b7de84",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/issue6-calendar.test.mjs#L18",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/issue6-calendar.test.mjs#L18",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1175,7 +1175,7 @@ export const ruleMaturity={
           "path": "qa/issue6-calendar.test.mjs",
           "scope": "停工和未知日历条件不能直接通过。",
           "sha256": "dd96a2bb588d12ce285c8fbdde0a8f2ed85b6071ea45ccaf97a6921125b7de84",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/issue6-calendar.test.mjs#L14",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/issue6-calendar.test.mjs#L14",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1201,7 +1201,7 @@ export const ruleMaturity={
           "path": "qa/issue6-calendar.test.mjs",
           "scope": "核对冻结日历内恰好可用与不可用时段。",
           "sha256": "dd96a2bb588d12ce285c8fbdde0a8f2ed85b6071ea45ccaf97a6921125b7de84",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/issue6-calendar.test.mjs#L9",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/issue6-calendar.test.mjs#L9",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1228,7 +1228,7 @@ export const ruleMaturity={
           "path": "qa/b15-lossless.test.mjs",
           "scope": "到期边界精确保留到次日08:00，不截成日期。",
           "sha256": "c55f2dce421233c66eccf68f8cd337729cb0618037bc15a282d7883ab257ed54",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/b15-lossless.test.mjs#L26",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/b15-lossless.test.mjs#L26",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1238,7 +1238,7 @@ export const ruleMaturity={
           "path": "qa/input-data-upgrade-supply-core.test.mjs",
           "scope": "核对半开释放与效期、质量、占用且不新增预留。",
           "sha256": "aa86572963df96364128a6dc3314ddd76b39476c1f390a2a916a26a776e745ce",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/input-data-upgrade-supply-core.test.mjs#L12",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/input-data-upgrade-supply-core.test.mjs#L12",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1264,7 +1264,7 @@ export const ruleMaturity={
           "path": "qa/execution-facts.test.mjs",
           "scope": "已完成的原始区间、工作和耗料不重复计算。",
           "sha256": "1c369d8cda41a318b4f5f5683c174d2f210cde4a6ee97d8dbdd5e0fafc325430",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/execution-facts.test.mjs#L20",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/execution-facts.test.mjs#L20",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1274,7 +1274,7 @@ export const ruleMaturity={
           "path": "qa/issue6-calendar.test.mjs",
           "scope": "受保护事实保留原区间，剩余计划按冻结日历检查。",
           "sha256": "dd96a2bb588d12ce285c8fbdde0a8f2ed85b6071ea45ccaf97a6921125b7de84",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/issue6-calendar.test.mjs#L25",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/issue6-calendar.test.mjs#L25",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1300,7 +1300,7 @@ export const ruleMaturity={
           "path": "qa/execution-facts.test.mjs",
           "scope": "已完成的原始区间、工作和耗料不重复计算。",
           "sha256": "1c369d8cda41a318b4f5f5683c174d2f210cde4a6ee97d8dbdd5e0fafc325430",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/execution-facts.test.mjs#L20",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/execution-facts.test.mjs#L20",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1310,7 +1310,7 @@ export const ruleMaturity={
           "path": "qa/issue6-calendar.test.mjs",
           "scope": "受保护事实保留原区间，剩余计划按冻结日历检查。",
           "sha256": "dd96a2bb588d12ce285c8fbdde0a8f2ed85b6071ea45ccaf97a6921125b7de84",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/issue6-calendar.test.mjs#L25",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/issue6-calendar.test.mjs#L25",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1336,7 +1336,7 @@ export const ruleMaturity={
           "path": "qa/urgent-order.test.mjs",
           "scope": "保留已完成事实、交付数量和历史分配。",
           "sha256": "804a0df70e950465a73fc1c9cb2a6927caacda4dcfda9c8545f9293b10bb483a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/urgent-order.test.mjs#L58",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/urgent-order.test.mjs#L58",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1362,7 +1362,7 @@ export const ruleMaturity={
           "path": "qa/urgent-order.test.mjs",
           "scope": "取消、超时和失败仅释放本轮资源，不抹去批次。",
           "sha256": "804a0df70e950465a73fc1c9cb2a6927caacda4dcfda9c8545f9293b10bb483a",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/urgent-order.test.mjs#L90",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/urgent-order.test.mjs#L90",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1388,7 +1388,7 @@ export const ruleMaturity={
           "path": "qa/confirmation.test.mjs",
           "scope": "缺独立复核或存在未检查启用规则时拒绝确认。",
           "sha256": "60fbb55b8df9858678ac55b3ddd64037f120ab5f476c274a6e5d2726a5463862",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/confirmation.test.mjs#L62",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/confirmation.test.mjs#L62",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1398,7 +1398,7 @@ export const ruleMaturity={
           "path": "qa/confirmation.test.mjs",
           "scope": "部分采用须有明确任务、数量和原因。",
           "sha256": "60fbb55b8df9858678ac55b3ddd64037f120ab5f476c274a6e5d2726a5463862",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/confirmation.test.mjs#L67",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/confirmation.test.mjs#L67",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1424,7 +1424,7 @@ export const ruleMaturity={
           "path": "qa/daily-domain.test.mjs",
           "scope": "必要确认、失败时不部分写入，月末边界及来源保持不变。",
           "sha256": "902b57a87e5ab384fa3bce0e0c86519bd3485505e02101be0dba06a60c911e52",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/daily-domain.test.mjs#L24",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/daily-domain.test.mjs#L24",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1450,7 +1450,7 @@ export const ruleMaturity={
           "path": "qa/solver-choice.test.mjs",
           "scope": "条件不同或缺失时不称为公平比较。",
           "sha256": "2acf7fe29d78c403b1930084105bcc31fe71bda7593ef27ab1764d7feb30871c",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/solver-choice.test.mjs#L45",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/solver-choice.test.mjs#L45",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1460,7 +1460,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "不同策略按同一冻结输入比较。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L200",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L200",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1486,7 +1486,7 @@ export const ruleMaturity={
           "path": "src/lib/business-rules.test.mjs",
           "scope": "必要规则不能删除、关闭、缩窄或延后。",
           "sha256": "2f69b978276b3ec8fe12796facfe2eadbce298780040189f7ce01ff23a2f5f8f",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/business-rules.test.mjs#L14",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/business-rules.test.mjs#L14",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1496,7 +1496,7 @@ export const ruleMaturity={
           "path": "src/lib/business-rules.test.mjs",
           "scope": "启用要求数据和参数齐全，未来未支持能力保持拒绝。",
           "sha256": "2f69b978276b3ec8fe12796facfe2eadbce298780040189f7ce01ff23a2f5f8f",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/business-rules.test.mjs#L25",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/business-rules.test.mjs#L25",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1522,7 +1522,7 @@ export const ruleMaturity={
           "path": "qa/parameter-ui-core.test.mjs",
           "scope": "试算零覆盖共享值，清除后恢复继承。",
           "sha256": "52307ae9b4ec3c072fa196f229fca4c3fadc41f95c41529e30769874a19dd71b",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/parameter-ui-core.test.mjs#L27",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/parameter-ui-core.test.mjs#L27",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1532,7 +1532,7 @@ export const ruleMaturity={
           "path": "qa/parameter-layer-index.test.mjs",
           "scope": "区分业务、参数及手工来源并保留半开边界。",
           "sha256": "f09fb6e63d8e192dfaf168c827006a4ff89df978ee99cbeb21d587ae604d68d3",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/parameter-layer-index.test.mjs#L13",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/parameter-layer-index.test.mjs#L13",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1558,7 +1558,7 @@ export const ruleMaturity={
           "path": "qa/workbook-query-report-context.test.mjs",
           "scope": "历史版本与冻结运行保持自己的来源。",
           "sha256": "1b39a71781f36166ca652115e12a0797907d665b6e3d9f3315793a5ed41a87ba",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-query-report-context.test.mjs#L16",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-query-report-context.test.mjs#L16",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1568,7 +1568,7 @@ export const ruleMaturity={
           "path": "qa/workbook-query-report-context.test.mjs",
           "scope": "来源、输入、结果或参数损坏时明确拒绝。",
           "sha256": "1b39a71781f36166ca652115e12a0797907d665b6e3d9f3315793a5ed41a87ba",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-query-report-context.test.mjs#L37",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-query-report-context.test.mjs#L37",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1594,7 +1594,7 @@ export const ruleMaturity={
           "path": "src/lib/master-data.test.mjs",
           "scope": "核对必填、重复编号和非法数量。",
           "sha256": "8d7a81072d02aaa46cf0cf7a11985822799478f0deee81ea31047dac950293ad",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/src/lib/master-data.test.mjs#L13",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/src/lib/master-data.test.mjs#L13",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1652,7 +1652,7 @@ export const ruleMaturity={
           "path": "qa/query-reports.test.mjs",
           "scope": "在明确筛选范围后按完整明细聚合，保持十进制数量口径。",
           "sha256": "04a1244c2c400c9db4ba6b2da080ba45b610aa3f07f4ad769a993da602823e46",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/query-reports.test.mjs#L161",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/query-reports.test.mjs#L161",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1662,7 +1662,7 @@ export const ruleMaturity={
           "path": "qa/query-reports.test.mjs",
           "scope": "库存统计区分快照日期、质量、单位和冻结来源。",
           "sha256": "04a1244c2c400c9db4ba6b2da080ba45b610aa3f07f4ad769a993da602823e46",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/query-reports.test.mjs#L196",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/query-reports.test.mjs#L196",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1704,7 +1704,7 @@ export const ruleMaturity={
           "path": "qa/solver-choice.test.mjs",
           "scope": "仅未填写时采用基础方法，错误显式值拒绝。",
           "sha256": "2acf7fe29d78c403b1930084105bcc31fe71bda7593ef27ab1764d7feb30871c",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/solver-choice.test.mjs#L8",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/solver-choice.test.mjs#L8",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1730,7 +1730,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "不同策略按同一需求范围试排、去重并保存所选方案。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L200",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L200",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1757,7 +1757,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "不同策略按同一需求范围试排、去重并保存所选方案。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L200",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L200",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1784,7 +1784,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "不同策略按同一需求范围试排、去重并保存所选方案。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L200",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L200",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1811,7 +1811,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "分别用退火和禁忌搜索核对不同权重下的预期胜出方案。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L110",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L110",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1838,7 +1838,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "分别用退火和禁忌搜索核对不同权重下的预期胜出方案。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L110",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L110",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1865,7 +1865,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "整单补入后续班次，原任务仍保留。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L315",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L315",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1875,7 +1875,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "扩大分钟窗口后重试积压需求，不挤掉已排任务。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L329",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L329",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1901,7 +1901,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "合批保留每笔交付与数量。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L412",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L412",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -1911,7 +1911,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "各单运输日期独立，一单超限时回退。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L437",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L437",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1937,7 +1937,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "给定两份已知方案，改变目标或覆盖门槛后核对预期选择。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L110",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L110",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1963,7 +1963,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "给定两份已知方案，改变目标或覆盖门槛后核对预期选择。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L110",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L110",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -1989,7 +1989,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "给定两份已知方案，改变目标或覆盖门槛后核对预期选择。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L110",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L110",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2015,7 +2015,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "按业务身份比较安排，不因生成编号变化误计变动，并检查覆盖排序。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L284",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L284",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2042,7 +2042,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "按业务身份比较安排，不因生成编号变化误计变动，并检查覆盖排序。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L284",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L284",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2069,7 +2069,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "按准时目标比较全排与少排一笔的已知方案。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L110",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L110",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2112,7 +2112,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "搜索结果与预先给出的目标胜出方案对照。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L110",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L110",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2139,7 +2139,7 @@ export const ruleMaturity={
           "path": "qa/workbook-optimization.test.mjs",
           "scope": "每个策略保留同一冻结选择及经过核对的结果。",
           "sha256": "5e66a1d55592634a92b0c92ba8023a3fc619fb1b39c82e255b11e43fca574a27",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-optimization.test.mjs#L200",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-optimization.test.mjs#L200",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2165,7 +2165,7 @@ export const ruleMaturity={
           "path": "qa/solver-choice.test.mjs",
           "scope": "预算必须有来源和预留，只能在声明条件下缩短。",
           "sha256": "2acf7fe29d78c403b1930084105bcc31fe71bda7593ef27ab1764d7feb30871c",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/solver-choice.test.mjs#L13",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/solver-choice.test.mjs#L13",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2191,7 +2191,7 @@ export const ruleMaturity={
           "path": "qa/solver-choice.test.mjs",
           "scope": "独立构造分钟、人员、工装尾段和物料守恒见证。",
           "sha256": "2acf7fe29d78c403b1930084105bcc31fe71bda7593ef27ab1764d7feb30871c",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/solver-choice.test.mjs#L57",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/solver-choice.test.mjs#L57",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -2201,7 +2201,7 @@ export const ruleMaturity={
           "path": "qa/solver-choice.test.mjs",
           "scope": "检查器拒绝资源、物料与覆盖错误。",
           "sha256": "2acf7fe29d78c403b1930084105bcc31fe71bda7593ef27ab1764d7feb30871c",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/solver-choice.test.mjs#L61",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/solver-choice.test.mjs#L61",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2227,7 +2227,7 @@ export const ruleMaturity={
           "path": "qa/solver-choice.test.mjs",
           "scope": "区分最优、可行、未知、不可行与模型无效，仅证明状态约定。",
           "sha256": "2acf7fe29d78c403b1930084105bcc31fe71bda7593ef27ab1764d7feb30871c",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/solver-choice.test.mjs#L32",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/solver-choice.test.mjs#L32",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2253,7 +2253,7 @@ export const ruleMaturity={
           "path": "qa/solver-choice.test.mjs",
           "scope": "检查器拒绝求解器形状正确但资源、物料或覆盖错误的候选。",
           "sha256": "2acf7fe29d78c403b1930084105bcc31fe71bda7593ef27ab1764d7feb30871c",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/solver-choice.test.mjs#L61",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/solver-choice.test.mjs#L61",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2279,7 +2279,7 @@ export const ruleMaturity={
           "path": "qa/solver-choice-exact.test.mjs",
           "scope": "精度、单位、数量或循环不合法时给出明确拒绝。",
           "sha256": "d76c6b2553988e34b7007d747fc50af78da4dce3da6c985298b6b35b1a84f013",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/solver-choice-exact.test.mjs#L71",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/solver-choice-exact.test.mjs#L71",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -2289,7 +2289,7 @@ export const ruleMaturity={
           "path": "qa/solver-choice.test.mjs",
           "scope": "整数换算保留批准精度，拒绝截断与溢出。",
           "sha256": "2acf7fe29d78c403b1930084105bcc31fe71bda7593ef27ab1764d7feb30871c",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/solver-choice.test.mjs#L21",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/solver-choice.test.mjs#L21",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2315,7 +2315,7 @@ export const ruleMaturity={
           "path": "qa/workbook-assistant.test.mjs",
           "scope": "按用户隔离提问与候选，确认后才保存。",
           "sha256": "9546b3e93f57349ee6692e75c982f0a3729cf46a0e1356038402b8041604c6b2",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-assistant.test.mjs#L86",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-assistant.test.mjs#L86",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -2325,7 +2325,7 @@ export const ruleMaturity={
           "path": "qa/workbook-assistant.test.mjs",
           "scope": "旧提案保留其明确优先级和交付保护。",
           "sha256": "9546b3e93f57349ee6692e75c982f0a3729cf46a0e1356038402b8041604c6b2",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-assistant.test.mjs#L30",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-assistant.test.mjs#L30",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
@@ -2351,7 +2351,7 @@ export const ruleMaturity={
           "path": "qa/workbook-assistant.test.mjs",
           "scope": "按用户隔离提问与候选，确认后才保存。",
           "sha256": "9546b3e93f57349ee6692e75c982f0a3729cf46a0e1356038402b8041604c6b2",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-assistant.test.mjs#L86",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-assistant.test.mjs#L86",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         },
@@ -2361,7 +2361,7 @@ export const ruleMaturity={
           "path": "qa/workbook-assistant.test.mjs",
           "scope": "旧提案保留其明确优先级和交付保护。",
           "sha256": "9546b3e93f57349ee6692e75c982f0a3729cf46a0e1356038402b8041604c6b2",
-          "url": "https://github.com/huiliangtao666/APS/blob/b56502b62ed1e78e56a5ac8bd42c10ffb1a22ff3/qa/workbook-assistant.test.mjs#L30",
+          "url": "https://github.com/huiliangtao666/APS/blob/0a1cdfdf7e5353d20d5997e4c94d175ec28e6553/qa/workbook-assistant.test.mjs#L30",
           "evidenceType": "scenario-definition",
           "executionStatus": "NOT_EXECUTED_THIS_REVIEW"
         }
