@@ -18,7 +18,7 @@ export function createRuleReviews({dataDir,rulesLibrary,canOperate,readJobs,read
    if(!own.reviewDecision||!own.proposalId||own.mode!=='apply')continue;
    const source=read(own.proposalId);if(!source||terminal(source.ruleReview))continue;
    const receipt=own.reply?.ruleLibrary||rulesLibrary.confirmationReceipt?.(own.id);
-   if(own.reviewDecision==='approve'&&!receipt||own.reviewDecision==='cancel'&&own.status!=='completed')continue;
+   if(own.reviewDecision==='approve'&&!receipt||own.reviewDecision==='cancel'&&(own.status!=='completed'||own.reply?.state!=='answer'))continue;
    const approved=own.reviewDecision==='approve';
    if(approved&&!own.reply?.ruleLibrary)save({...own,status:'completed',code:undefined,reply:{state:'applied',summary:'已完成规则修改，已恢复原审核回执。',findings:[],recommendations:[],ruleLibrary:receipt}});
    save({...source,ruleReview:{status:approved?'approved':'cancelled',reviewer:username(own.actor),reviewedAt:own.confirmedAt,reviewJobId:own.id,sessionId:own.sessionId},reply:{...source.reply,...(receipt?{ruleLibrary:receipt}:{})}});
@@ -79,7 +79,7 @@ export function createRuleReviews({dataDir,rulesLibrary,canOperate,readJobs,read
    return {id,success:true,status:review.status,sessionId:scope.id,receipt,message:summary};
   }catch(error){
    const own=read(reviewId);
-   if(own&&own.actor===actor&&!own.reply?.ruleLibrary)save({...own,status:'completed',reply:{state:'blocked',summary:error.message,findings:[],recommendations:[]}});
+   if(own&&own.actor===actor&&!own.reply?.ruleLibrary&&!(own.reviewDecision==='cancel'&&own.status==='completed'&&own.reply?.state==='answer'))save({...own,status:'completed',reply:{state:'blocked',summary:error.message,findings:[],recommendations:[]}});
    const latest=read(id);if(latest&&!terminal(latest.ruleReview))save({...latest,ruleReview:{...latest.ruleReview,status:'pending',lastError:error.message}});
    throw error;
   }finally{fs.rmdirSync(lock);}
@@ -87,6 +87,7 @@ export function createRuleReviews({dataDir,rulesLibrary,canOperate,readJobs,read
  return {listing,recover,decide(actor,{ids,decision,requestId,versions={}}={}){
   requireOperator(actor);
   if(!Array.isArray(ids)||!ids.length||ids.length>100||new Set(ids).size!==ids.length||!['approve','cancel'].includes(decision)||!uuid.test(requestId||'')||!versions||typeof versions!=='object'||Array.isArray(versions))fail(422,'RULE_REVIEW_INPUT','请选择待办及确认或取消操作。');
+  recover();
   return {results:ids.map(id=>{try{return decideOne(actor,id,decision,requestId,versions[id]);}catch(error){return {id,success:false,code:error.code||'RULE_REVIEW_FAILED',message:error.message};}})};
  }};
 }

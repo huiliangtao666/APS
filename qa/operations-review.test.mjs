@@ -148,3 +148,13 @@ test('review recovery tolerates a fresh preview with no assistant history direct
  assert.doesNotThrow(()=>assistant.register(express.Router(),{readMetadata:()=>({datasets:[],runs:[]})}));
  assert.equal(fs.existsSync(path.join(dataDir,'aps-assistant')),false);
 });
+
+test('failed cancellation does not override a later approval and completed cancellation can restore its notification',t=>{
+ const f=fixture(t),source=f.proposal();
+ f.save({id:randomUUID(),actor:operator,mode:'apply',reviewDecision:'cancel',proposalId:source.id,status:'completed',confirmedAt:new Date().toISOString(),sessionId:'operator-session',reply:{state:'blocked',summary:'取消未完成。'}});
+ assert.equal(f.reviews().decide(operator,{ids:[source.id],decision:'approve',requestId:randomUUID()}).results[0].success,true);
+ const second=f.proposal('乙'),revision=f.library.snapshot().revision;let interrupt=true;
+ const reviews=createRuleReviews({dataDir:f.dataDir,rulesLibrary:f.library,canOperate:f.policy.canOperate,read:f.read,readJobs:()=>fs.readdirSync(path.join(f.dataDir,'aps-assistant')).filter(name=>name.endsWith('.json')).map(name=>f.read(name.slice(0,-5))),sessionFor:()=>({id:'operator-session'}),save:job=>{if(interrupt&&job.id===second.id&&job.ruleReview?.status==='cancelled'){interrupt=false;throw Error('取消通知中断。');}return f.save(job);}});
+ assert.equal(reviews.decide(operator,{ids:[second.id],decision:'cancel',requestId:randomUUID()}).results[0].success,false);
+ reviews.recover();assert.equal(f.read(second.id).ruleReview.status,'cancelled');assert.equal(f.library.snapshot().revision,revision);
+});
